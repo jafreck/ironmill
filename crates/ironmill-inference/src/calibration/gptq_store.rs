@@ -43,7 +43,7 @@ impl HessianAccumulator {
             self.n_features,
         );
         assert!(
-            !activation.is_empty() && activation.len() % n_features == 0,
+            !activation.is_empty() && activation.len().is_multiple_of(n_features),
             "activation length {} is not a multiple of n_features {}",
             activation.len(),
             n_features,

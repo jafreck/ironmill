@@ -99,9 +99,11 @@ fn is_identity_perm(perm: &Value) -> bool {
         } => data
             .as_bytes()
             .expect("tensor not materialized")
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
-            .all(|(i, c): (usize, &[u8])| i32::from_le_bytes(c.try_into().unwrap()) as usize == i),
+            .all(|(i, c)| i32::from_le_bytes(*c) as usize == i),
         _ => false,
     }
 }

@@ -62,7 +62,9 @@ impl MetalInference {
                 let offset = t * vocab * 2;
                 Logits::new(
                     fp16_buf[offset..offset + vocab * 2]
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|c| f16::from_bits(u16::from_le_bytes([c[0], c[1]])).to_f32())
                         .collect(),
                 )
@@ -193,7 +195,9 @@ impl MetalInference {
             .read_bytes(&mut data, 0)
             .map_err(|e| InferenceError::runtime(format!("hidden state readback: {e}")))?;
         let hidden: Vec<f32> = data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| half::f16::from_le_bytes([b[0], b[1]]).to_f32())
             .collect();
 
@@ -220,7 +224,9 @@ impl MetalInference {
             .read_bytes(&mut data, 0)
             .map_err(|e| InferenceError::runtime(format!("hidden state readback: {e}")))?;
         Ok(data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| half::f16::from_le_bytes([b[0], b[1]]).to_f32())
             .collect())
     }
@@ -716,24 +722,22 @@ impl MetalInference {
                     }
 
                     // Gemma 4 V-norm: scale-free RMSNorm on V projections.
-                    if *has_v_norm {
-                        if let Some(ref unit_w) = self.unit_norm_weight {
-                            ops::encode_rms_norm(
-                                &enc,
-                                &pipelines.norm.rms_norm,
-                                &ops::RmsNormParams {
-                                    input: &bufs.v_proj,
-                                    weight: unit_w,
-                                    output: &bufs.v_proj,
-                                    hidden_size: layer_hd,
-                                    token_count: (token_count * layer_nkv as usize) as u32,
-                                    eps,
-                                },
-                            );
-                            // No barrier needed: next dispatch (QK norm+RoPE) reads
-                            // q_proj/k_proj, not v_proj. v_proj is covered by the
-                            // barrier after QK norm before KV cache scatter.
-                        }
+                    if *has_v_norm && let Some(ref unit_w) = self.unit_norm_weight {
+                        ops::encode_rms_norm(
+                            &enc,
+                            &pipelines.norm.rms_norm,
+                            &ops::RmsNormParams {
+                                input: &bufs.v_proj,
+                                weight: unit_w,
+                                output: &bufs.v_proj,
+                                hidden_size: layer_hd,
+                                token_count: (token_count * layer_nkv as usize) as u32,
+                                eps,
+                            },
+                        );
+                        // No barrier needed: next dispatch (QK norm+RoPE) reads
+                        // q_proj/k_proj, not v_proj. v_proj is covered by the
+                        // barrier after QK norm before KV cache scatter.
                     }
 
                     // Step 6: QK normalization + RoPE
@@ -800,20 +804,18 @@ impl MetalInference {
                     opt_barrier!(&enc, bufs, [Buf::AttnOut]);
 
                     // Qwen3.5 attn_output_gate: apply sigmoid(gate) to attention output.
-                    if *has_output_gate {
-                        if let Some(gate_buf) = &bufs.q_gate {
-                            let gate_size =
-                                (token_count * mc.num_attention_heads * layer_hd as usize) as u32;
-                            ops::encode_sigmoid_gate(
-                                &enc,
-                                &pipelines.activation.sigmoid_gate,
-                                &bufs.attn_out,
-                                gate_buf,
-                                gate_size,
-                            );
-                            opt_mark_writes!([Buf::AttnOut]);
-                            opt_barrier!(&enc, bufs, [Buf::AttnOut]);
-                        }
+                    if *has_output_gate && let Some(gate_buf) = &bufs.q_gate {
+                        let gate_size =
+                            (token_count * mc.num_attention_heads * layer_hd as usize) as u32;
+                        ops::encode_sigmoid_gate(
+                            &enc,
+                            &pipelines.activation.sigmoid_gate,
+                            &bufs.attn_out,
+                            gate_buf,
+                            gate_size,
+                        );
+                        opt_mark_writes!([Buf::AttnOut]);
+                        opt_barrier!(&enc, bufs, [Buf::AttnOut]);
                     }
 
                     #[cfg(feature = "profile-metal")]
@@ -908,20 +910,20 @@ impl MetalInference {
 
             // D2Quant DAC: add per-layer correction bias to post-attention
             // norm output to compensate for quantization-induced mean shift.
-            if let Some(ref dac) = self.dac_biases {
-                if layer_idx < dac.len() {
-                    let pipelines = self.pipelines()?;
-                    ops::encode_bias_add(
-                        &enc,
-                        &pipelines.elementwise.bias_add,
-                        &bufs.norm_out,
-                        &dac[layer_idx],
-                        h as u32,
-                        (token_count * h) as u32,
-                    );
-                    enc.memory_barrier_with_resources(&[&bufs.norm_out]);
-                    opt_mark_writes!([Buf::NormOut]);
-                }
+            if let Some(ref dac) = self.dac_biases
+                && layer_idx < dac.len()
+            {
+                let pipelines = self.pipelines()?;
+                ops::encode_bias_add(
+                    &enc,
+                    &pipelines.elementwise.bias_add,
+                    &bufs.norm_out,
+                    &dac[layer_idx],
+                    h as u32,
+                    (token_count * h) as u32,
+                );
+                enc.memory_barrier_with_resources(&[&bufs.norm_out]);
+                opt_mark_writes!([Buf::NormOut]);
             }
 
             // Get pipelines for the remaining steps (FFN, MoE, PLE, etc.)
@@ -1286,7 +1288,9 @@ impl MetalInference {
             use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
             let u16_slice: Vec<u16> = self
                 .logits_fp16_buf
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             let f16_slice: &[f16] = u16_slice.reinterpret_cast();

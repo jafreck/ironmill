@@ -218,19 +218,19 @@ fn pass_from_name(name: &str, params: &HashMap<String, toml::Value>) -> Result<B
         ))),
         "shape-materialization" => {
             let mut pass = ShapeMaterializePass::new();
-            if let Some(shapes) = params.get("shapes") {
-                if let Some(table) = shapes.as_table() {
-                    for (input_name, dims_val) in table {
-                        if let Some(arr) = dims_val.as_array() {
-                            let dims: Vec<usize> = arr
-                                .iter()
-                                .filter_map(|v| {
-                                    v.as_integer()
-                                        .and_then(|i| if i >= 0 { Some(i as usize) } else { None })
-                                })
-                                .collect();
-                            pass = pass.with_shape(input_name.clone(), dims);
-                        }
+            if let Some(shapes) = params.get("shapes")
+                && let Some(table) = shapes.as_table()
+            {
+                for (input_name, dims_val) in table {
+                    if let Some(arr) = dims_val.as_array() {
+                        let dims: Vec<usize> = arr
+                            .iter()
+                            .filter_map(|v| {
+                                v.as_integer()
+                                    .and_then(|i| if i >= 0 { Some(i as usize) } else { None })
+                            })
+                            .collect();
+                        pass = pass.with_shape(input_name.clone(), dims);
                     }
                 }
             }
@@ -1372,10 +1372,10 @@ fn estimate_memory(program: &Program) -> u64 {
     let mut total: u64 = 0;
     for func in program.functions.values() {
         for op in &func.body.operations {
-            if op.op_type == "const" {
-                if let Some(super::types::Value::Tensor { data, .. }) = op.inputs.get("val") {
-                    total += data.byte_len() as u64;
-                }
+            if op.op_type == "const"
+                && let Some(super::types::Value::Tensor { data, .. }) = op.inputs.get("val")
+            {
+                total += data.byte_len() as u64;
             }
         }
     }

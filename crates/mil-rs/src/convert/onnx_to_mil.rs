@@ -179,10 +179,10 @@ pub fn get_tensor_attr<'a>(node: &'a NodeProto, name: &str) -> Option<&'a Tensor
 pub fn positional_to_named(node: &NodeProto, names: &[&str]) -> HashMap<String, Value> {
     let mut map = HashMap::new();
     for (i, name) in names.iter().enumerate() {
-        if let Some(input) = node.input.get(i) {
-            if !input.is_empty() {
-                map.insert(name.to_string(), Value::Reference(input.clone()));
-            }
+        if let Some(input) = node.input.get(i)
+            && !input.is_empty()
+        {
+            map.insert(name.to_string(), Value::Reference(input.clone()));
         }
     }
     map
@@ -365,11 +365,11 @@ fn convert_conv(node: &NodeProto) -> Vec<Operation> {
     // Causal convolution: for each spatial dimension the left pad equals
     // kernel_size - 1 and the right pad is 0.
     let kernel_shape = get_int_list_attr(node, "kernel_shape");
-    if pad_type == "custom" {
-        if let Some(ref ks) = kernel_shape {
-            let is_causal = is_causal_padding(&pad, ks, &dilations);
-            op = op.with_attr("causal", Value::Bool(is_causal));
-        }
+    if pad_type == "custom"
+        && let Some(ref ks) = kernel_shape
+    {
+        let is_causal = is_causal_padding(&pad, ks, &dilations);
+        op = op.with_attr("causal", Value::Bool(is_causal));
     }
 
     vec![with_outputs(op, node)]
@@ -705,10 +705,10 @@ fn convert_reduce(node: &NodeProto, mil_op: &str) -> Vec<Operation> {
     op = op.with_attr("keep_dims", Value::Bool(keepdims != 0));
 
     // ReduceSum-specific: noop_with_empty_axes
-    if mil_op == "reduce_sum" {
-        if let Some(noop) = get_int_attr(node, "noop_with_empty_axes") {
-            op = op.with_attr("noop_with_empty_axes", Value::Bool(noop != 0));
-        }
+    if mil_op == "reduce_sum"
+        && let Some(noop) = get_int_attr(node, "noop_with_empty_axes")
+    {
+        op = op.with_attr("noop_with_empty_axes", Value::Bool(noop != 0));
     }
 
     vec![with_outputs(op, node)]
@@ -1055,13 +1055,13 @@ fn convert_skip_simplified_layer_norm(node: &NodeProto) -> Vec<Operation> {
     ));
 
     // Output 3: residual = skip_add (identity alias)
-    if let Some(residual_out) = node.output.get(3) {
-        if !residual_out.is_empty() {
-            let identity = Operation::new("identity", residual_out)
-                .with_input("x", Value::Reference(skip_add_name))
-                .with_output(residual_out);
-            ops.push(identity);
-        }
+    if let Some(residual_out) = node.output.get(3)
+        && !residual_out.is_empty()
+    {
+        let identity = Operation::new("identity", residual_out)
+            .with_input("x", Value::Reference(skip_add_name))
+            .with_output(residual_out);
+        ops.push(identity);
     }
 
     ops

@@ -464,7 +464,7 @@ mod tests {
     /// Build a single-const-op program for testing.
     fn make_program(name: &str, values: &[f32], shape: Vec<usize>) -> Program {
         let tensor_val = Value::Tensor {
-            data: f32_bytes(values),
+            data: f32_bytes(values).into(),
             shape,
             dtype: ScalarType::Float32,
         };
@@ -808,8 +808,9 @@ mod tests {
                 assert_eq!(*shape, vec![out_features, in_features]);
                 assert_eq!(*dtype, ScalarType::UInt8);
                 let numel = out_features * in_features;
-                assert_eq!(data.len(), numel.div_ceil(2));
-                let unpacked = unpack_int4(data, numel);
+                let bytes = data.as_bytes().expect("quantized tensor materialized");
+                assert_eq!(bytes.len(), numel.div_ceil(2));
+                let unpacked = unpack_int4(bytes, numel);
                 for &b in unpacked.iter() {
                     assert!(b <= 15, "INT4 value {b} exceeds 15");
                 }
@@ -848,7 +849,8 @@ mod tests {
     fn gptq_pass_skips_ops_without_hessian() {
         let w: Vec<f32> = vec![1.0, 2.0, 3.0, 4.0];
 
-        let pass = GptqQuantizePass::new(4, 4, 128, 0.01, HashMap::new());
+        let hessian_data = HashMap::from([("other_weight".into(), (identity_xtx(2, 1.0), 2, 1))]);
+        let pass = GptqQuantizePass::new(4, 4, 128, 0.01, hessian_data);
 
         let mut program = make_program("no_hessian", &w, vec![2, 2]);
         pass.run(&mut program).unwrap();
@@ -933,7 +935,7 @@ mod tests {
         // Create a program where op.name is the MIL name ("l0_q_proj_weight")
         // but onnx_name is the HF name.
         let tensor_val = Value::Tensor {
-            data: f32_bytes(&w),
+            data: f32_bytes(&w).into(),
             shape: vec![out_features, in_features],
             dtype: ScalarType::Float32,
         };
@@ -987,7 +989,7 @@ mod tests {
             .collect();
 
         let tensor_val = Value::Tensor {
-            data: fp16_bytes,
+            data: fp16_bytes.into(),
             shape: vec![out_features, in_features],
             dtype: ScalarType::Float16,
         };
@@ -1012,7 +1014,12 @@ mod tests {
                 assert_eq!(*shape, vec![out_features, in_features]);
                 assert_eq!(*dtype, ScalarType::UInt8);
                 let numel = out_features * in_features;
-                assert_eq!(data.len(), numel.div_ceil(2)); // INT4 packed
+                assert_eq!(
+                    data.as_bytes()
+                        .expect("quantized tensor materialized")
+                        .len(),
+                    numel.div_ceil(2)
+                ); // INT4 packed
             }
             other => panic!("expected quantized_data Tensor, got {other:?}"),
         }

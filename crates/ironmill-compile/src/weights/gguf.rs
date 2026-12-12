@@ -853,25 +853,25 @@ fn remap_tensor_name(gguf_name: &str) -> String {
     }
 
     // Layer-indexed mappings: blk.{n}.<suffix> → model.layers.{n}.<hf_suffix>
-    if let Some(rest) = gguf_name.strip_prefix("blk.") {
-        if let Some(dot_pos) = rest.find('.') {
-            let layer_str = &rest[..dot_pos];
-            let suffix = &rest[dot_pos + 1..];
-            let hf_suffix = match suffix {
-                "attn_q.weight" => "self_attn.q_proj.weight",
-                "attn_k.weight" => "self_attn.k_proj.weight",
-                "attn_v.weight" => "self_attn.v_proj.weight",
-                "attn_output.weight" => "self_attn.o_proj.weight",
-                "ffn_gate.weight" => "mlp.gate_proj.weight",
-                "ffn_up.weight" => "mlp.up_proj.weight",
-                "ffn_down.weight" => "mlp.down_proj.weight",
-                "attn_norm.weight" => "input_layernorm.weight",
-                "ffn_norm.weight" => "post_attention_layernorm.weight",
-                // Pass through unknown suffixes
-                other => other,
-            };
-            return format!("model.layers.{layer_str}.{hf_suffix}");
-        }
+    if let Some(rest) = gguf_name.strip_prefix("blk.")
+        && let Some(dot_pos) = rest.find('.')
+    {
+        let layer_str = &rest[..dot_pos];
+        let suffix = &rest[dot_pos + 1..];
+        let hf_suffix = match suffix {
+            "attn_q.weight" => "self_attn.q_proj.weight",
+            "attn_k.weight" => "self_attn.k_proj.weight",
+            "attn_v.weight" => "self_attn.v_proj.weight",
+            "attn_output.weight" => "self_attn.o_proj.weight",
+            "ffn_gate.weight" => "mlp.gate_proj.weight",
+            "ffn_up.weight" => "mlp.up_proj.weight",
+            "ffn_down.weight" => "mlp.down_proj.weight",
+            "attn_norm.weight" => "input_layernorm.weight",
+            "ffn_norm.weight" => "post_attention_layernorm.weight",
+            // Pass through unknown suffixes
+            other => other,
+        };
+        return format!("model.layers.{layer_str}.{hf_suffix}");
     }
 
     // Fallback: pass through unrecognised names unchanged
@@ -893,7 +893,7 @@ fn tensor_byte_size(num_elements: usize, ggml_type: GgmlType) -> Result<usize, M
         )));
     }
     // num_elements must be a multiple of block_size
-    if num_elements % bs != 0 {
+    if !num_elements.is_multiple_of(bs) {
         return Err(MilError::Validation(format!(
             "GGUF: element count {num_elements} is not a multiple of block size {bs} \
              for type {:?}",

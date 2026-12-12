@@ -27,12 +27,12 @@ pub fn build_type_map(func: &Function) -> HashMap<String, TensorType> {
         }
 
         // For const ops, extract the type from the tensor value.
-        if op.op_type == "const" {
-            if let Some(Value::Tensor { shape, dtype, .. }) = op.inputs.get("val") {
-                let ty = TensorType::new(*dtype, shape.clone());
-                for out_name in &op.outputs {
-                    types.entry(out_name.clone()).or_insert_with(|| ty.clone());
-                }
+        if op.op_type == "const"
+            && let Some(Value::Tensor { shape, dtype, .. }) = op.inputs.get("val")
+        {
+            let ty = TensorType::new(*dtype, shape.clone());
+            for out_name in &op.outputs {
+                types.entry(out_name.clone()).or_insert_with(|| ty.clone());
             }
         }
     }

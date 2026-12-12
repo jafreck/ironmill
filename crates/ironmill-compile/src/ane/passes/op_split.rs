@@ -477,19 +477,19 @@ fn split_matmul_op(
         let mut input_rewrites: Vec<(&str, Value)> =
             vec![(weight_key, Value::Reference(weight_slice_out.clone()))];
 
-        if op.op_type == "linear" {
-            if let Some(bias) = op.inputs.get("bias") {
-                let bias_slice_out = format!("{base_name}_bslice{t}_out");
-                tile_ops.push(emit_bias_slice(
-                    &format!("{base_name}_bslice{t}"),
-                    &bias_slice_out,
-                    bias,
-                    tile_k_start,
-                    tile_k_end,
-                    weight_dtype,
-                ));
-                input_rewrites.push(("bias", Value::Reference(bias_slice_out)));
-            }
+        if op.op_type == "linear"
+            && let Some(bias) = op.inputs.get("bias")
+        {
+            let bias_slice_out = format!("{base_name}_bslice{t}_out");
+            tile_ops.push(emit_bias_slice(
+                &format!("{base_name}_bslice{t}"),
+                &bias_slice_out,
+                bias,
+                tile_k_start,
+                tile_k_end,
+                weight_dtype,
+            ));
+            input_rewrites.push(("bias", Value::Reference(bias_slice_out)));
         }
 
         // Tile matmul/linear.
@@ -842,12 +842,11 @@ fn resolve_head_dim(
     _type_map: &HashMap<String, TensorType>,
 ) -> Option<usize> {
     // Use the output type's last dimension.
-    if let Some(Some(tt)) = op.output_types.first() {
-        if let Some(Some(total)) = tt.shape.last() {
-            if total % n_heads == 0 {
-                return Some(total / n_heads);
-            }
-        }
+    if let Some(Some(tt)) = op.output_types.first()
+        && let Some(Some(total)) = tt.shape.last()
+        && total % n_heads == 0
+    {
+        return Some(total / n_heads);
     }
     None
 }

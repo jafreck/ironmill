@@ -277,19 +277,20 @@ fn tensor_name_to_awq_key(name: &str) -> String {
     let parts: Vec<&str> = name.split('.').collect();
     // Look for "layers.N.*.proj_name.weight"
     for (i, &p) in parts.iter().enumerate() {
-        if p == "layers" && i + 1 < parts.len() {
-            if let Ok(layer_idx) = parts[i + 1].parse::<usize>() {
-                // Find the projection name (q_proj, k_proj, gate_proj, etc.)
-                for j in (i + 2)..parts.len() {
-                    if parts[j].ends_with("_proj") {
-                        let block = if j > i + 2 && parts[j - 1] == "mlp" {
-                            "ffn"
-                        } else {
-                            "attn"
-                        };
-                        let _ = block; // block info is in the key via proj name
-                        return format!("l{}_{}_weight", layer_idx, parts[j]);
-                    }
+        if p == "layers"
+            && i + 1 < parts.len()
+            && let Ok(layer_idx) = parts[i + 1].parse::<usize>()
+        {
+            // Find the projection name (q_proj, k_proj, gate_proj, etc.)
+            for j in (i + 2)..parts.len() {
+                if parts[j].ends_with("_proj") {
+                    let block = if j > i + 2 && parts[j - 1] == "mlp" {
+                        "ffn"
+                    } else {
+                        "attn"
+                    };
+                    let _ = block; // block info is in the key via proj name
+                    return format!("l{}_{}_weight", layer_idx, parts[j]);
                 }
             }
         }
@@ -302,21 +303,25 @@ fn tensor_name_to_awq_key(name: &str) -> String {
 fn to_f32_vec(data: &[u8], dtype: ScalarType) -> Option<Vec<f32>> {
     match dtype {
         ScalarType::Float32 => {
-            if data.len() % 4 != 0 {
+            if !data.len().is_multiple_of(4) {
                 return None;
             }
             Some(
-                data.chunks_exact(4)
+                data.as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect(),
             )
         }
         ScalarType::Float16 => {
-            if data.len() % 2 != 0 {
+            if !data.len().is_multiple_of(2) {
                 return None;
             }
             Some(
-                data.chunks_exact(2)
+                data.as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| half::f16::from_le_bytes([c[0], c[1]]).to_f32())
                     .collect(),
             )
@@ -836,10 +841,11 @@ fn quantize_tensor_int4_gptq(
 fn extract_layer_index(name: &str) -> Option<usize> {
     let parts: Vec<&str> = name.split('.').collect();
     for (i, &p) in parts.iter().enumerate() {
-        if p == "layers" && i + 1 < parts.len() {
-            if let Ok(idx) = parts[i + 1].parse::<usize>() {
-                return Some(idx);
-            }
+        if p == "layers"
+            && i + 1 < parts.len()
+            && let Ok(idx) = parts[i + 1].parse::<usize>()
+        {
+            return Some(idx);
         }
     }
     None
@@ -992,18 +998,17 @@ fn quantize_tensor_int4_awq(
     let (packed, mut quant_info) = quantize_tensor_int4(&scaled_floats, shape, config);
 
     // Attach AWQ scales to the quant info for the runtime kernel.
-    if let Some(scales) = awq_scales {
-        if let QuantizationInfo::AffineDequantize {
+    if let Some(scales) = awq_scales
+        && let QuantizationInfo::AffineDequantize {
             awq_scales: ref mut aw,
             ..
         } = quant_info
-        {
-            let scale_bytes: Vec<u8> = scales
-                .iter()
-                .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
-                .collect();
-            *aw = Some(scale_bytes);
-        }
+    {
+        let scale_bytes: Vec<u8> = scales
+            .iter()
+            .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
+            .collect();
+        *aw = Some(scale_bytes);
     }
 
     (packed, quant_info)
@@ -1044,19 +1049,14 @@ impl<P: WeightProvider> WeightProvider for QuantizedWeightProvider<P> {
                 .map_err(|e| MilError::Validation(e.to_string()))?,
             QuantMethod::AffineInt4(config) => {
                 // Check if this is a sensitive layer → use INT8 instead of INT4.
-                if !config.sensitive_layers.is_empty() {
-                    if let Some(layer_idx) = extract_layer_index(name) {
-                        if config.sensitive_layers.contains(&layer_idx) {
-                            let (packed_data, quant_info) =
-                                quantize_tensor_int8(&floats, &t.shape, config.group_size);
-                            return Ok(WeightTensor::owned(
-                                packed_data,
-                                t.shape,
-                                ScalarType::UInt8,
-                            )
-                            .with_quant_info(quant_info));
-                        }
-                    }
+                if !config.sensitive_layers.is_empty()
+                    && let Some(layer_idx) = extract_layer_index(name)
+                    && config.sensitive_layers.contains(&layer_idx)
+                {
+                    let (packed_data, quant_info) =
+                        quantize_tensor_int8(&floats, &t.shape, config.group_size);
+                    return Ok(WeightTensor::owned(packed_data, t.shape, ScalarType::UInt8)
+                        .with_quant_info(quant_info));
                 }
 
                 let awq_key = tensor_name_to_awq_key(name);

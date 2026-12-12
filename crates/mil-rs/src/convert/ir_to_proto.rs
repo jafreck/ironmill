@@ -707,10 +707,10 @@ fn parse_mil_version(version_str: &str) -> Result<i64> {
         return Ok(v);
     }
     // Try extracting major version from semver-like "1.0.0"
-    if let Some(major) = version_str.split('.').next() {
-        if let Ok(v) = major.parse::<i64>() {
-            return Ok(v);
-        }
+    if let Some(major) = version_str.split('.').next()
+        && let Ok(v) = major.parse::<i64>()
+    {
+        return Ok(v);
     }
     Err(MilError::Validation(format!(
         "invalid program version string: '{version_str}'"
@@ -881,12 +881,11 @@ fn convert_operation(
     let mut attributes = HashMap::new();
     // For const ops, `val` might be in inputs (from optimization passes).
     // Promote it to a proto attribute.
-    if is_const_like(op) {
-        if let Some(val) = op.inputs.get("val") {
-            if !op.attributes.contains_key("val") {
-                attributes.insert("val".to_string(), convert_value_to_proto(val)?);
-            }
-        }
+    if is_const_like(op)
+        && let Some(val) = op.inputs.get("val")
+        && !op.attributes.contains_key("val")
+    {
+        attributes.insert("val".to_string(), convert_value_to_proto(val)?);
     }
     for (attr_name, attr_val) in &op.attributes {
         if is_const_like(op) {
@@ -952,87 +951,88 @@ fn infer_output_type(
     // For constexpr_lut_to_dense the compressed indices are smaller than the
     // original tensor, so we derive the output type from the stored `shape`
     // (original dimensions) and the `lut` dtype (element type).
-    if op.op_type == "constexpr_lut_to_dense" {
-        if let Some(Value::Tensor {
+    if op.op_type == "constexpr_lut_to_dense"
+        && let Some(Value::Tensor {
             dtype: lut_dtype, ..
         }) = op.attributes.get("lut")
+    {
+        let data_type = convert_scalar_type(*lut_dtype) as i32;
+
+        // shape is stored as a UInt32 tensor with the original dimensions.
+        let dimensions: Vec<mil_spec::Dimension> = if let Some(Value::Tensor {
+            data,
+            dtype: ScalarType::UInt32,
+            ..
+        }) = op.attributes.get("shape")
         {
-            let data_type = convert_scalar_type(*lut_dtype) as i32;
-
-            // shape is stored as a UInt32 tensor with the original dimensions.
-            let dimensions: Vec<mil_spec::Dimension> = if let Some(Value::Tensor {
-                data,
-                dtype: ScalarType::UInt32,
-                ..
-            }) = op.attributes.get("shape")
-            {
-                data.as_bytes()
-                    .expect("tensor not materialized")
-                    .chunks_exact(4)
-                    .map(|c| {
-                        let d = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
-                        mil_spec::Dimension {
+            data.as_bytes()
+                .expect("tensor not materialized")
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| {
+                    let d = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                    mil_spec::Dimension {
+                        dimension: Some(mil_spec::dimension::Dimension::Constant(
+                            mil_spec::dimension::ConstantDimension { size: d as u64 },
+                        )),
+                    }
+                })
+                .collect()
+        } else if let Some(Value::List(dims)) = op.attributes.get("shape") {
+            // Fallback for List representation.
+            dims.iter()
+                .filter_map(|d| {
+                    if let Value::Int(i) = d {
+                        Some(mil_spec::Dimension {
                             dimension: Some(mil_spec::dimension::Dimension::Constant(
-                                mil_spec::dimension::ConstantDimension { size: d as u64 },
+                                mil_spec::dimension::ConstantDimension { size: *i as u64 },
                             )),
-                        }
-                    })
-                    .collect()
-            } else if let Some(Value::List(dims)) = op.attributes.get("shape") {
-                // Fallback for List representation.
-                dims.iter()
-                    .filter_map(|d| {
-                        if let Value::Int(i) = d {
-                            Some(mil_spec::Dimension {
-                                dimension: Some(mil_spec::dimension::Dimension::Constant(
-                                    mil_spec::dimension::ConstantDimension { size: *i as u64 },
-                                )),
-                            })
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            } else {
-                vec![]
-            };
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        } else {
+            vec![]
+        };
 
-            return Some(mil_spec::ValueType {
-                r#type: Some(mil_spec::value_type::Type::TensorType(
-                    mil_spec::TensorType {
-                        data_type,
-                        rank: dimensions.len() as i64,
-                        dimensions,
-                        attributes: HashMap::new(),
-                    },
-                )),
-            });
-        }
+        return Some(mil_spec::ValueType {
+            r#type: Some(mil_spec::value_type::Type::TensorType(
+                mil_spec::TensorType {
+                    data_type,
+                    rank: dimensions.len() as i64,
+                    dimensions,
+                    attributes: HashMap::new(),
+                },
+            )),
+        });
     }
 
     // For constexpr_affine_dequantize, derive from quantized_data shape.
-    if op.op_type == "constexpr_affine_dequantize" {
-        if let Some(Value::Tensor { shape, dtype, .. }) = op.attributes.get("quantized_data") {
-            let data_type = convert_scalar_type(*dtype) as i32;
-            let dimensions: Vec<mil_spec::Dimension> = shape
-                .iter()
-                .map(|&d| mil_spec::Dimension {
-                    dimension: Some(mil_spec::dimension::Dimension::Constant(
-                        mil_spec::dimension::ConstantDimension { size: d as u64 },
-                    )),
-                })
-                .collect();
-            return Some(mil_spec::ValueType {
-                r#type: Some(mil_spec::value_type::Type::TensorType(
-                    mil_spec::TensorType {
-                        data_type,
-                        rank: dimensions.len() as i64,
-                        dimensions,
-                        attributes: HashMap::new(),
-                    },
+    if op.op_type == "constexpr_affine_dequantize"
+        && let Some(Value::Tensor { shape, dtype, .. }) = op.attributes.get("quantized_data")
+    {
+        let data_type = convert_scalar_type(*dtype) as i32;
+        let dimensions: Vec<mil_spec::Dimension> = shape
+            .iter()
+            .map(|&d| mil_spec::Dimension {
+                dimension: Some(mil_spec::dimension::Dimension::Constant(
+                    mil_spec::dimension::ConstantDimension { size: d as u64 },
                 )),
-            });
-        }
+            })
+            .collect();
+        return Some(mil_spec::ValueType {
+            r#type: Some(mil_spec::value_type::Type::TensorType(
+                mil_spec::TensorType {
+                    data_type,
+                    rank: dimensions.len() as i64,
+                    dimensions,
+                    attributes: HashMap::new(),
+                },
+            )),
+        });
     }
 
     // Helper: resolve a Value reference to its type.
@@ -1097,65 +1097,62 @@ fn infer_output_type(
     if op.op_type == "gather" {
         let x_resolved = op.inputs.get("x").and_then(&resolve);
         let idx_resolved = op.inputs.get("indices").and_then(&resolve);
-        if let (Some(x_type), Some(idx_type)) = (x_resolved, idx_resolved) {
-            if let (Some(x_rank), Some(idx_rank), Some(dt)) =
+        if let (Some(x_type), Some(idx_type)) = (x_resolved, idx_resolved)
+            && let (Some(x_rank), Some(idx_rank), Some(dt)) =
                 (rank_of(&x_type), rank_of(&idx_type), dtype_of(&x_type))
-            {
-                let out_rank = x_rank - 1 + idx_rank;
-                return Some(make_type(dt, out_rank));
-            }
+        {
+            let out_rank = x_rank - 1 + idx_rank;
+            return Some(make_type(dt, out_rank));
         }
     }
 
     // reshape: output_rank = number of elements in shape const
-    if op.op_type == "reshape" {
-        if let Some(Value::Reference(shape_name)) = op.inputs.get("shape") {
-            // The shape is typically a const op whose type encodes the length.
-            if let Some(shape_type) = type_map.get(shape_name) {
-                if let Some(mil_spec::value_type::Type::TensorType(tt)) = &shape_type.r#type {
-                    // shape is a 1D tensor; the first dimension's size is the output rank.
-                    if let Some(dim) = tt.dimensions.first() {
-                        if let Some(mil_spec::dimension::Dimension::Constant(c)) = &dim.dimension {
-                            let out_rank = c.size as i64;
-                            // Get data type from input x.
-                            if let Some(x_type) = op.inputs.get("x").and_then(&resolve) {
-                                if let Some(dt) = dtype_of(&x_type) {
-                                    return Some(make_type(dt, out_rank));
-                                }
-                            }
-                        }
-                    }
+    if op.op_type == "reshape"
+        && let Some(Value::Reference(shape_name)) = op.inputs.get("shape")
+    {
+        // The shape is typically a const op whose type encodes the length.
+        if let Some(shape_type) = type_map.get(shape_name)
+            && let Some(mil_spec::value_type::Type::TensorType(tt)) = &shape_type.r#type
+        {
+            // shape is a 1D tensor; the first dimension's size is the output rank.
+            if let Some(dim) = tt.dimensions.first()
+                && let Some(mil_spec::dimension::Dimension::Constant(c)) = &dim.dimension
+            {
+                let out_rank = c.size as i64;
+                // Get data type from input x.
+                if let Some(x_type) = op.inputs.get("x").and_then(&resolve)
+                    && let Some(dt) = dtype_of(&x_type)
+                {
+                    return Some(make_type(dt, out_rank));
                 }
             }
         }
     }
 
     // expand_dims: output_rank = rank(x) + number_of_axes
-    if op.op_type == "expand_dims" {
-        if let Some(x_type) = op.inputs.get("x").and_then(&resolve) {
-            if let (Some(x_rank), Some(dt)) = (rank_of(&x_type), dtype_of(&x_type)) {
-                let num_axes = match op.attributes.get("axes") {
-                    Some(Value::List(items)) => items.len() as i64,
-                    Some(Value::Int(_)) => 1,
-                    _ => 0,
-                };
-                return Some(make_type(dt, x_rank + num_axes));
-            }
-        }
+    if op.op_type == "expand_dims"
+        && let Some(x_type) = op.inputs.get("x").and_then(&resolve)
+        && let (Some(x_rank), Some(dt)) = (rank_of(&x_type), dtype_of(&x_type))
+    {
+        let num_axes = match op.attributes.get("axes") {
+            Some(Value::List(items)) => items.len() as i64,
+            Some(Value::Int(_)) => 1,
+            _ => 0,
+        };
+        return Some(make_type(dt, x_rank + num_axes));
     }
 
     // squeeze: output_rank = rank(x) - number_of_axes
-    if op.op_type == "squeeze" {
-        if let Some(x_type) = op.inputs.get("x").and_then(&resolve) {
-            if let (Some(x_rank), Some(dt)) = (rank_of(&x_type), dtype_of(&x_type)) {
-                let num_axes = match op.attributes.get("axes") {
-                    Some(Value::List(items)) => items.len() as i64,
-                    Some(Value::Int(_)) => 1,
-                    _ => 0,
-                };
-                return Some(make_type(dt, (x_rank - num_axes).max(0)));
-            }
-        }
+    if op.op_type == "squeeze"
+        && let Some(x_type) = op.inputs.get("x").and_then(&resolve)
+        && let (Some(x_rank), Some(dt)) = (rank_of(&x_type), dtype_of(&x_type))
+    {
+        let num_axes = match op.attributes.get("axes") {
+            Some(Value::List(items)) => items.len() as i64,
+            Some(Value::Int(_)) => 1,
+            _ => 0,
+        };
+        return Some(make_type(dt, (x_rank - num_axes).max(0)));
     }
 
     // For most ops, the output type matches the primary input's type.
@@ -1190,25 +1187,25 @@ fn infer_output_type(
 /// Convert an IR `Value` into a proto `Argument`.
 fn convert_value_to_argument(value: &Value) -> Result<mil_spec::Argument> {
     // A list of references becomes multiple bindings (e.g., concat's "values").
-    if let Value::List(items) = value {
-        if items.iter().all(|v| matches!(v, Value::Reference(_))) {
-            let bindings = items
-                .iter()
-                .map(|v| {
-                    let Value::Reference(name) = v else {
-                        return Err(MilError::Validation(
-                            "expected Value::Reference in list binding".to_string(),
-                        ));
-                    };
-                    Ok(mil_spec::argument::Binding {
-                        binding: Some(mil_spec::argument::binding::Binding::Name(name.clone())),
-                    })
+    if let Value::List(items) = value
+        && items.iter().all(|v| matches!(v, Value::Reference(_)))
+    {
+        let bindings = items
+            .iter()
+            .map(|v| {
+                let Value::Reference(name) = v else {
+                    return Err(MilError::Validation(
+                        "expected Value::Reference in list binding".to_string(),
+                    ));
+                };
+                Ok(mil_spec::argument::Binding {
+                    binding: Some(mil_spec::argument::binding::Binding::Name(name.clone())),
                 })
-                .collect::<Result<Vec<_>>>()?;
-            return Ok(mil_spec::Argument {
-                arguments: bindings,
-            });
-        }
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(mil_spec::Argument {
+            arguments: bindings,
+        });
     }
 
     let binding = match value {
@@ -1470,14 +1467,11 @@ fn convert_tensor_data(value: &Value) -> Result<mil_spec::TensorValue> {
             let floats: Vec<f32> = data
                 .as_bytes()
                 .ok_or_else(|| MilError::Validation("tensor not materialized".into()))?
-                .chunks_exact(4)
-                .map(|c| -> Result<f32> {
-                    let bytes: [u8; 4] = c.try_into().map_err(|_| {
-                        MilError::Validation("corrupted f32 tensor data: incomplete element".into())
-                    })?;
-                    Ok(f32::from_le_bytes(bytes))
-                })
-                .collect::<Result<Vec<f32>>>()?;
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
+                .collect();
             mil_spec::tensor_value::Value::Floats(mil_spec::tensor_value::RepeatedFloats {
                 values: floats,
             })
@@ -1486,14 +1480,11 @@ fn convert_tensor_data(value: &Value) -> Result<mil_spec::TensorValue> {
             let doubles: Vec<f64> = data
                 .as_bytes()
                 .ok_or_else(|| MilError::Validation("tensor not materialized".into()))?
-                .chunks_exact(8)
-                .map(|c| -> Result<f64> {
-                    let bytes: [u8; 8] = c.try_into().map_err(|_| {
-                        MilError::Validation("corrupted f64 tensor data: incomplete element".into())
-                    })?;
-                    Ok(f64::from_le_bytes(bytes))
-                })
-                .collect::<Result<Vec<f64>>>()?;
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| f64::from_le_bytes(*c))
+                .collect();
             mil_spec::tensor_value::Value::Doubles(mil_spec::tensor_value::RepeatedDoubles {
                 values: doubles,
             })
@@ -1502,14 +1493,11 @@ fn convert_tensor_data(value: &Value) -> Result<mil_spec::TensorValue> {
             let ints: Vec<i32> = data
                 .as_bytes()
                 .ok_or_else(|| MilError::Validation("tensor not materialized".into()))?
-                .chunks_exact(4)
-                .map(|c| -> Result<i32> {
-                    let bytes: [u8; 4] = c.try_into().map_err(|_| {
-                        MilError::Validation("corrupted i32 tensor data: incomplete element".into())
-                    })?;
-                    Ok(i32::from_le_bytes(bytes))
-                })
-                .collect::<Result<Vec<i32>>>()?;
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| i32::from_le_bytes(*c))
+                .collect();
             mil_spec::tensor_value::Value::Ints(mil_spec::tensor_value::RepeatedInts {
                 values: ints,
             })
@@ -1518,14 +1506,11 @@ fn convert_tensor_data(value: &Value) -> Result<mil_spec::TensorValue> {
             let longs: Vec<i64> = data
                 .as_bytes()
                 .ok_or_else(|| MilError::Validation("tensor not materialized".into()))?
-                .chunks_exact(8)
-                .map(|c| -> Result<i64> {
-                    let bytes: [u8; 8] = c.try_into().map_err(|_| {
-                        MilError::Validation("corrupted i64 tensor data: incomplete element".into())
-                    })?;
-                    Ok(i64::from_le_bytes(bytes))
-                })
-                .collect::<Result<Vec<i64>>>()?;
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| i64::from_le_bytes(*c))
+                .collect();
             mil_spec::tensor_value::Value::LongInts(mil_spec::tensor_value::RepeatedLongInts {
                 values: longs,
             })
@@ -1876,20 +1861,18 @@ fn build_state_descriptors(func: &Function) -> Vec<FeatureDescription> {
     for op in &func.body.operations {
         if op.op_type == "kv_cache_read" || op.op_type == "kv_cache_update" {
             // The cache input reference points to the state tensor.
-            if let Some(Value::Reference(cache_name)) = op.inputs.get("cache") {
-                if !seen.contains(cache_name) {
-                    // Infer type from the operation's input or fall back to a default.
-                    let tt = func
-                        .inputs
-                        .iter()
-                        .find(|(n, _)| n == cache_name)
-                        .map(|(_, t)| t.clone())
-                        .unwrap_or_else(|| {
-                            TensorType::new(ScalarType::Float32, vec![1, 1, 2048, 64])
-                        });
-                    descriptors.push(tensor_type_to_state_descriptor(cache_name, &tt));
-                    seen.insert(cache_name.clone());
-                }
+            if let Some(Value::Reference(cache_name)) = op.inputs.get("cache")
+                && !seen.contains(cache_name)
+            {
+                // Infer type from the operation's input or fall back to a default.
+                let tt = func
+                    .inputs
+                    .iter()
+                    .find(|(n, _)| n == cache_name)
+                    .map(|(_, t)| t.clone())
+                    .unwrap_or_else(|| TensorType::new(ScalarType::Float32, vec![1, 1, 2048, 64]));
+                descriptors.push(tensor_type_to_state_descriptor(cache_name, &tt));
+                seen.insert(cache_name.clone());
             }
         }
     }

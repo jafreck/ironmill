@@ -121,25 +121,27 @@ pub(crate) fn encode_projection_q8(
         }
         WeightBuffer::AffineQuantized(aq) => {
             // For decode + INT4 + no AWQ: use Q8 integer dot product if available.
-            if let Some(q8_input) = q8 {
-                if kernel_kind.is_decode() && aq.bit_width == 4 && aq.awq_scales.is_none() {
-                    ops::encode_affine_matvec_int4xq8(
-                        enc,
-                        pipelines
-                            .affine
-                            .matvec_int4xq8
-                            .get(aq.group_size)
-                            .expect("unsupported group_size for matvec_int4xq8"),
-                        q8_input.data,
-                        q8_input.scales,
-                        aq,
-                        output_buf,
-                        out_features as u32,
-                        in_features as u32,
-                        Q8_GROUP_SIZE as u32,
-                    );
-                    return Ok(());
-                }
+            if let Some(q8_input) = q8
+                && kernel_kind.is_decode()
+                && aq.bit_width == 4
+                && aq.awq_scales.is_none()
+            {
+                ops::encode_affine_matvec_int4xq8(
+                    enc,
+                    pipelines
+                        .affine
+                        .matvec_int4xq8
+                        .get(aq.group_size)
+                        .expect("unsupported group_size for matvec_int4xq8"),
+                    q8_input.data,
+                    q8_input.scales,
+                    aq,
+                    output_buf,
+                    out_features as u32,
+                    in_features as u32,
+                    Q8_GROUP_SIZE as u32,
+                );
+                return Ok(());
             }
             encode_affine_projection(
                 enc,
@@ -237,19 +239,19 @@ fn encode_affine_projection(
 
     if kind.is_decode() && weight.bit_width == 4 {
         let split_k = select_split_k(k);
-        if split_k > 1 {
-            if let Some(sk_pipeline) = pipelines.split_k.matvec_int4.get(weight.group_size) {
-                return encode_split_k_affine_int4(
-                    encoder,
-                    input,
-                    weight,
-                    output,
-                    sk_pipeline,
-                    n,
-                    k,
-                    split_k,
-                );
-            }
+        if split_k > 1
+            && let Some(sk_pipeline) = pipelines.split_k.matvec_int4.get(weight.group_size)
+        {
+            return encode_split_k_affine_int4(
+                encoder,
+                input,
+                weight,
+                output,
+                sk_pipeline,
+                n,
+                k,
+                split_k,
+            );
         }
     }
 

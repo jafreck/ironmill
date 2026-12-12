@@ -258,19 +258,18 @@ fn output_spatial_dims(
     op: &Operation,
     type_map: &HashMap<String, TensorType>,
 ) -> Option<(usize, usize)> {
-    if let Some(Some(ty)) = op.output_types.first() {
-        if ty.shape.len() >= 4 {
-            if let (Some(h), Some(w)) = (ty.shape[2], ty.shape[3]) {
-                return Some((h, w));
-            }
-        }
+    if let Some(Some(ty)) = op.output_types.first()
+        && ty.shape.len() >= 4
+        && let (Some(h), Some(w)) = (ty.shape[2], ty.shape[3])
+    {
+        return Some((h, w));
     }
     // Fall back to input spatial dims (approximation ignoring stride/padding).
     let input_shape = resolve_input_shape(op, "x", type_map)?;
-    if input_shape.len() >= 4 {
-        if let (Some(h), Some(w)) = (input_shape[2], input_shape[3]) {
-            return Some((h, w));
-        }
+    if input_shape.len() >= 4
+        && let (Some(h), Some(w)) = (input_shape[2], input_shape[3])
+    {
+        return Some((h, w));
     }
     None
 }

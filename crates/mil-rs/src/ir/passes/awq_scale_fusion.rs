@@ -199,53 +199,52 @@ fn fuse_awq_scales(block: &mut crate::ir::program::Block) {
 
         let mut fused = false;
 
-        if let Some(Value::Reference(gamma_ref)) = norm_op.inputs.get(gamma_key).cloned() {
-            if let Some(gamma_op) = block
+        if let Some(Value::Reference(gamma_ref)) = norm_op.inputs.get(gamma_key).cloned()
+            && let Some(gamma_op) = block
                 .operations
                 .iter_mut()
                 .find(|op| op.outputs.first().map(|s| s.as_str()) == Some(gamma_ref.as_str()))
+        {
+            let gamma_val = gamma_op
+                .inputs
+                .get("val")
+                .or_else(|| gamma_op.attributes.get("val"));
+            if let Some(Value::Tensor {
+                data, shape, dtype, ..
+            }) = gamma_val
             {
-                let gamma_val = gamma_op
-                    .inputs
-                    .get("val")
-                    .or_else(|| gamma_op.attributes.get("val"));
-                if let Some(Value::Tensor {
-                    data, shape, dtype, ..
-                }) = gamma_val
-                {
-                    let gamma_floats_opt = match *dtype {
-                        ScalarType::Float32 => Some(tensor_as_f32_slice(
-                            data.as_bytes().expect("tensor not materialized"),
-                        )),
-                        ScalarType::Float16 => Some(tensor_f16_as_f32_slice(
-                            data.as_bytes().expect("tensor not materialized"),
-                        )),
-                        _ => None,
-                    };
-                    if let Some(mut gamma_floats) = gamma_floats_opt {
-                        let n = gamma_floats.len().min(merged_scales.len());
-                        for (c, g) in gamma_floats.iter_mut().enumerate().take(n) {
-                            *g /= merged_scales[c];
-                        }
-                        let new_data = match *dtype {
-                            ScalarType::Float16 => gamma_floats
-                                .iter()
-                                .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
-                                .collect(),
-                            _ => f32_slice_to_bytes(&gamma_floats),
-                        };
-                        let new_val = Value::Tensor {
-                            data: TensorData::Inline(new_data),
-                            shape: shape.clone(),
-                            dtype: *dtype,
-                        };
-                        if gamma_op.inputs.contains_key("val") {
-                            gamma_op.inputs.insert("val".to_string(), new_val);
-                        } else {
-                            gamma_op.attributes.insert("val".to_string(), new_val);
-                        }
-                        fused = true;
+                let gamma_floats_opt = match *dtype {
+                    ScalarType::Float32 => Some(tensor_as_f32_slice(
+                        data.as_bytes().expect("tensor not materialized"),
+                    )),
+                    ScalarType::Float16 => Some(tensor_f16_as_f32_slice(
+                        data.as_bytes().expect("tensor not materialized"),
+                    )),
+                    _ => None,
+                };
+                if let Some(mut gamma_floats) = gamma_floats_opt {
+                    let n = gamma_floats.len().min(merged_scales.len());
+                    for (c, g) in gamma_floats.iter_mut().enumerate().take(n) {
+                        *g /= merged_scales[c];
                     }
+                    let new_data = match *dtype {
+                        ScalarType::Float16 => gamma_floats
+                            .iter()
+                            .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
+                            .collect(),
+                        _ => f32_slice_to_bytes(&gamma_floats),
+                    };
+                    let new_val = Value::Tensor {
+                        data: TensorData::Inline(new_data),
+                        shape: shape.clone(),
+                        dtype: *dtype,
+                    };
+                    if gamma_op.inputs.contains_key("val") {
+                        gamma_op.inputs.insert("val".to_string(), new_val);
+                    } else {
+                        gamma_op.attributes.insert("val".to_string(), new_val);
+                    }
+                    fused = true;
                 }
             }
         }
@@ -327,7 +326,7 @@ fn fuse_awq_scales(block: &mut crate::ir::program::Block) {
 
     // Insert new ops before their consuming linear ops (reverse order to keep
     // indices valid).
-    insertions.sort_by(|a, b| b.0.cmp(&a.0));
+    insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (insert_before, ops) in insertions {
         for (j, op) in ops.into_iter().enumerate() {
             block.operations.insert(insert_before + j, op);
@@ -341,14 +340,13 @@ fn fuse_awq_scales(block: &mut crate::ir::program::Block) {
             .iter()
             .find(|t| t.dequant_idx == idx)
             .map(|t| block.operations[t.dequant_idx].name.clone());
-        if let Some(dequant_name) = name {
-            if let Some(op) = block
+        if let Some(dequant_name) = name
+            && let Some(op) = block
                 .operations
                 .iter_mut()
                 .find(|op| op.name == dequant_name)
-            {
-                op.attributes.remove("awq_channel_scales");
-            }
+        {
+            op.attributes.remove("awq_channel_scales");
         }
     }
 }

@@ -83,7 +83,9 @@ fn reconstruct_from_lut_op(
 
     let lut_f32: Vec<f32> = match lut_dtype {
         ScalarType::Float16 => lut_data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
             .collect(),
         ScalarType::Float32 => tensor_as_f32_slice(lut_data).to_vec(),
@@ -181,56 +183,58 @@ pub fn measure_program_quality(program: &Program, method: &str, bits: u8) -> Vec
 
         for qfn in quantized_program.functions.values() {
             for qop in &qfn.body.operations {
-                if qop.op_type == "constexpr_lut_to_dense" && qop.name == *op_name {
-                    if let Some(reconstructed) = reconstruct_from_lut_op(qop, shape) {
-                        let rank = shape.len();
-                        let (_rows, cols) = if rank >= 2 {
-                            let c = shape[rank - 1];
-                            let r: usize = shape[..rank - 1].iter().product();
-                            (r, c)
-                        } else {
-                            (1, shape[0])
-                        };
+                if qop.op_type == "constexpr_lut_to_dense"
+                    && qop.name == *op_name
+                    && let Some(reconstructed) = reconstruct_from_lut_op(qop, shape)
+                {
+                    let rank = shape.len();
+                    let (_rows, cols) = if rank >= 2 {
+                        let c = shape[rank - 1];
+                        let r: usize = shape[..rank - 1].iter().product();
+                        (r, c)
+                    } else {
+                        (1, shape[0])
+                    };
 
-                        let norms_name = format!("{}_polar_norms", op_name);
-                        let norms = qfn
-                            .body
-                            .operations
-                            .iter()
-                            .find(|o| o.name == norms_name)
-                            .and_then(|o| o.inputs.get("val").or_else(|| o.attributes.get("val")));
+                    let norms_name = format!("{}_polar_norms", op_name);
+                    let norms = qfn
+                        .body
+                        .operations
+                        .iter()
+                        .find(|o| o.name == norms_name)
+                        .and_then(|o| o.inputs.get("val").or_else(|| o.attributes.get("val")));
 
-                        let scaled: Vec<f32> = if let Some(Value::Tensor {
-                            data: norms_data,
-                            dtype: norms_dtype,
-                            ..
-                        }) = norms
-                        {
-                            let norms_bytes =
-                                norms_data.as_bytes().expect("tensor not materialized");
-                            let norms_f32: Vec<f32> = match norms_dtype {
-                                ScalarType::Float16 => norms_bytes
-                                    .chunks_exact(2)
-                                    .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
-                                    .collect(),
-                                _ => tensor_as_f32_slice(norms_bytes).to_vec(),
-                            };
-                            reconstructed
+                    let scaled: Vec<f32> = if let Some(Value::Tensor {
+                        data: norms_data,
+                        dtype: norms_dtype,
+                        ..
+                    }) = norms
+                    {
+                        let norms_bytes = norms_data.as_bytes().expect("tensor not materialized");
+                        let norms_f32: Vec<f32> = match norms_dtype {
+                            ScalarType::Float16 => norms_bytes
+                                .as_chunks::<2>()
+                                .0
                                 .iter()
-                                .enumerate()
-                                .map(|(i, &v)| {
-                                    let row = i / cols;
-                                    let norm = norms_f32.get(row).copied().unwrap_or(1.0);
-                                    v * norm
-                                })
-                                .collect()
-                        } else {
-                            reconstructed
+                                .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
+                                .collect(),
+                            _ => tensor_as_f32_slice(norms_bytes).to_vec(),
                         };
+                        reconstructed
+                            .iter()
+                            .enumerate()
+                            .map(|(i, &v)| {
+                                let row = i / cols;
+                                let norm = norms_f32.get(row).copied().unwrap_or(1.0);
+                                v * norm
+                            })
+                            .collect()
+                    } else {
+                        reconstructed
+                    };
 
-                        mse = compute_mse(original, &scaled);
-                        psnr_db = compute_psnr(mse, max_val);
-                    }
+                    mse = compute_mse(original, &scaled);
+                    psnr_db = compute_psnr(mse, max_val);
                 }
             }
         }

@@ -339,9 +339,9 @@ impl Pass for MixedPrecisionPass {
 /// Convert raw FP32 bytes to FP16 bytes.
 fn fp32_to_fp16_bytes(data: &[u8]) -> Vec<u8> {
     use half::f16;
-    debug_assert!(data.len() % 4 == 0);
+    debug_assert!(data.len().is_multiple_of(4));
     let mut out = Vec::with_capacity(data.len() / 2);
-    for chunk in data.chunks_exact(4) {
+    for chunk in data.as_chunks::<4>().0 {
         let f = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let h = f16::from_f32(f);
         out.extend_from_slice(&h.to_le_bytes());
@@ -809,7 +809,9 @@ impl Pass for PerExpertQuantPass {
 /// Convert FP16 raw bytes to f32 values.
 fn fp16_bytes_to_f32(data: &[u8]) -> Vec<f32> {
     use half::f16;
-    data.chunks_exact(2)
+    data.as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
         .collect()
 }

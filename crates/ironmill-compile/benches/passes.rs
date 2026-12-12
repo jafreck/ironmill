@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use ironmill_compile::ane::passes::OpSubstitutionPass;
 use mil_rs::ir::passes::{
     AttentionFusionPass, ConstantFoldPass, ConvBatchNormFusionPass, ConvBatchNormWeightFoldPass,
     ConvReluFusionPass, DeadCodeEliminationPass, GeluLinearFusionPass, GqaFusionPass,
-    IdentityEliminationPass, LayerNormLinearFusionPass, LayoutOptimizationPass, OpSubstitutionPass,
+    IdentityEliminationPass, LayerNormLinearFusionPass, LayoutOptimizationPass,
     ResidualAddFusionPass,
 };
 use mil_rs::{Pass, Program, onnx_to_program, read_onnx};

@@ -5,7 +5,7 @@ workflow for both `mil-rs` (library) and `ironmill-cli` (CLI tool).
 
 ## Setting up the development environment
 
-1. **Install Rust 1.85+** via [rustup](https://rustup.rs/).
+1. **Install Rust 1.95+** via [rustup](https://rustup.rs/).
 2. **Clone the repo** and build:
    ```bash
    git clone https://github.com/jafreck/ironmill.git
@@ -15,8 +15,10 @@ workflow for both `mil-rs` (library) and `ironmill-cli` (CLI tool).
    ```
 3. **(Optional) Install `protoc`** - only needed if you modify `.proto` files.
    The generated code is committed, so most contributors don't need this.
-4. **(Optional) Xcode** - required on macOS for `xcrun coremlcompiler`
+4. **Xcode (macOS)** - required for `xcrun coremlcompiler`
    integration tests (these are `#[ignore]`d by default).
+   Workspace builds also compile Metal shaders and require Xcode's Metal
+   Toolchain component: `xcodebuild -downloadComponent MetalToolchain`.
 
 ## Project structure
 
@@ -114,6 +116,12 @@ cargo test --release -p ironmill-bench --features metal -- --ignored --nocapture
 
 GPU benchmark tests are `#[ignore]`d because they require specific model
 weights and a Metal GPU. Use `--ignored` to include them.
+
+Criterion microbenchmarks build with `cargo check --workspace --benches`.
+Run conversion and optimization benchmarks with
+`cargo bench -p ironmill-compile --bench weight_formats` or
+`cargo bench -p ironmill-compile --bench passes`; ONNX pipeline benchmarks
+remain in `mil-rs`.
 
 ## Code style
 

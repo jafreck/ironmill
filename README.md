@@ -4,7 +4,7 @@
 
 [![Build](https://github.com/jafreck/ironmill/actions/workflows/ci.yml/badge.svg)](https://github.com/jafreck/ironmill/actions)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.95%2B-orange.svg)](https://www.rust-lang.org)
 [![Platform](https://img.shields.io/badge/platform-macOS_Apple_Silicon-lightgrey.svg)]()
 
 Rust-native model compiler and inference runtime for Apple Silicon.
@@ -649,7 +649,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Requires Rust 1.85+ (edition 2024).
+Requires Rust 1.95+ (edition 2024).
 
 ## Documentation
 

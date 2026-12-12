@@ -280,17 +280,17 @@ fn derive_config_from_program(program: &Program) -> Result<ModelConfig, CompileE
         }
 
         // Try to infer hidden_size from weight shapes.
-        if hidden_size.is_none() {
-            if let Some(shape) = op.output_types.first().and_then(|t| t.as_ref()) {
-                let dims = &shape.shape;
-                // A [hidden, hidden] matrix is a good signal for hidden_size.
-                if dims.len() == 2 {
-                    if let (Some(Some(d0)), Some(Some(d1))) = (dims.first(), dims.get(1)) {
-                        if *d0 > 64 && *d0 == *d1 {
-                            hidden_size = Some(*d0);
-                        }
-                    }
-                }
+        if hidden_size.is_none()
+            && let Some(shape) = op.output_types.first().and_then(|t| t.as_ref())
+        {
+            let dims = &shape.shape;
+            // A [hidden, hidden] matrix is a good signal for hidden_size.
+            if dims.len() == 2
+                && let (Some(Some(d0)), Some(Some(d1))) = (dims.first(), dims.get(1))
+                && *d0 > 64
+                && *d0 == *d1
+            {
+                hidden_size = Some(*d0);
             }
         }
     }
@@ -319,10 +319,10 @@ fn derive_config_from_program(program: &Program) -> Result<ModelConfig, CompileE
 /// or "/layers/5/self_attn...".
 fn extract_layer_index(name: &str) -> Option<usize> {
     // "model.layers.N." pattern
-    if let Some(rest) = name.strip_prefix("model.layers.") {
-        if let Some(dot_pos) = rest.find('.') {
-            return rest[..dot_pos].parse().ok();
-        }
+    if let Some(rest) = name.strip_prefix("model.layers.")
+        && let Some(dot_pos) = rest.find('.')
+    {
+        return rest[..dot_pos].parse().ok();
     }
     // "/layers/N/" pattern (ONNX naming) — match only the segment immediately after "/layers/"
     if let Some(rest) = name.split("/layers/").nth(1) {

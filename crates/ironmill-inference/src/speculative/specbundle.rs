@@ -62,7 +62,9 @@ pub fn load_spec_bundle(path: &Path) -> Result<DraftHead, InferenceError> {
 
     // Reinterpret bytes as f16 values.
     let all_f16: Vec<f16> = weight_bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|chunk| f16::from_le_bytes([chunk[0], chunk[1]]))
         .collect();
 

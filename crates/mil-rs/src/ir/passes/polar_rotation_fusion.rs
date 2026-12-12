@@ -146,11 +146,11 @@ fn map_linear_to_polar(
     for &li in linear_indices {
         let linear_op = &operations[li];
         for input_val in linear_op.inputs.values() {
-            if let Value::Reference(ref_name) = input_val {
-                if let Some(pi) = find_polar_source(operations, ref_name, polar_ops) {
-                    linear_to_polar.insert(li, pi);
-                    break;
-                }
+            if let Value::Reference(ref_name) = input_val
+                && let Some(pi) = find_polar_source(operations, ref_name, polar_ops)
+            {
+                linear_to_polar.insert(li, pi);
+                break;
             }
         }
     }
@@ -190,12 +190,11 @@ fn find_paired_ops(
             &elementwise_ops,
             linear_indices,
             MAX_PAIRING_DEPTH,
-        ) {
-            if let Some(&p2) = linear_to_polar.get(&l2_idx) {
-                let p1 = linear_to_polar[&l1_idx];
-                paired.insert(p1);
-                paired.insert(p2);
-            }
+        ) && let Some(&p2) = linear_to_polar.get(&l2_idx)
+        {
+            let p1 = linear_to_polar[&l1_idx];
+            paired.insert(p1);
+            paired.insert(p2);
         }
     }
 
@@ -355,12 +354,11 @@ fn apply_insertions_and_rewrites(
         // source. replace_reference rewrote ALL references including the
         // matmul's own x input.
         for op in &mut block.operations {
-            if op.outputs.iter().any(|o| o == new_name) || op.name.contains("unrotate_matmul") {
-                if let Some(x_val) = op.inputs.get_mut("x") {
-                    if matches!(x_val, Value::Reference(r) if r == new_name) {
-                        *x_val = Value::Reference(old_name.clone());
-                    }
-                }
+            if (op.outputs.iter().any(|o| o == new_name) || op.name.contains("unrotate_matmul"))
+                && let Some(x_val) = op.inputs.get_mut("x")
+                && matches!(x_val, Value::Reference(r) if r == new_name)
+            {
+                *x_val = Value::Reference(old_name.clone());
             }
         }
     }
@@ -466,12 +464,11 @@ fn find_polar_source_recursive(
     // Trace through mul ops (norms scaling) and const ops (norms values).
     if producer.op_type == "mul" || producer.op_type == "const" {
         for val in producer.inputs.values() {
-            if let Value::Reference(inner_ref) = val {
-                if let Some(pi) =
+            if let Value::Reference(inner_ref) = val
+                && let Some(pi) =
                     find_polar_source_recursive(ops, inner_ref, polar_indices, depth + 1)
-                {
-                    return Some(pi);
-                }
+            {
+                return Some(pi);
             }
         }
     }

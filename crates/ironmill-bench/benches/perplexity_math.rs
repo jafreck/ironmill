@@ -2,7 +2,9 @@
 //!
 //! Run: `cargo bench -p ironmill-bench --bench perplexity_math`
 
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
 
 fn cross_entropy(logits: &[f32], target: u32) -> f64 {
     let target = target as usize;

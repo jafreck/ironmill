@@ -44,113 +44,103 @@ fn substitute_in_block(block: &mut Block) {
         // Pattern-based substitution: SiLU fusion.
         // Detect mul(a, sigmoid(a)) or mul(sigmoid(a), a) → silu(a).
         // Both sigmoid and silu are eval-verified on ANE; fusion reduces 2 ops → 1.
-        if op.op_type == "mul" {
-            if let Some((silu_op, sigmoid_idx)) = try_fuse_silu(block, i) {
-                let Some(original_output) = op.outputs.first().cloned() else {
-                    i += 1;
-                    continue;
-                };
-                let Some(silu_output) = silu_op.outputs.first().cloned() else {
-                    i += 1;
-                    continue;
-                };
-
-                // Remove the mul op first.
-                block.operations.remove(i);
-
-                // Remove the sigmoid (adjust index for the removed mul).
-                let adj_si = if sigmoid_idx > i {
-                    sigmoid_idx - 1
-                } else {
-                    sigmoid_idx
-                };
-                block.operations.remove(adj_si);
-
-                // Insert silu at the earlier of the two removed positions.
-                let insert_at = adj_si.min(i);
-                block.operations.insert(insert_at, silu_op);
-
-                if silu_output != original_output {
-                    replace_reference(block, &original_output, &silu_output);
-                }
-                i = insert_at + 1;
+        if op.op_type == "mul"
+            && let Some((silu_op, sigmoid_idx)) = try_fuse_silu(block, i)
+        {
+            let Some(original_output) = op.outputs.first().cloned() else {
+                i += 1;
                 continue;
+            };
+            let Some(silu_output) = silu_op.outputs.first().cloned() else {
+                i += 1;
+                continue;
+            };
+
+            // Remove the mul op first.
+            block.operations.remove(i);
+
+            // Remove the sigmoid (adjust index for the removed mul).
+            let adj_si = if sigmoid_idx > i {
+                sigmoid_idx - 1
+            } else {
+                sigmoid_idx
+            };
+            block.operations.remove(adj_si);
+
+            // Insert silu at the earlier of the two removed positions.
+            let insert_at = adj_si.min(i);
+            block.operations.insert(insert_at, silu_op);
+
+            if silu_output != original_output {
+                replace_reference(block, &original_output, &silu_output);
             }
+            i = insert_at + 1;
+            continue;
         }
 
         // Pattern-based substitution: rsqrt pattern.
         // Detect real_div(1.0, sqrt(x)) → pow(x, -0.5).
         // real_div is only compile-verified on ANE; pow(-0.5) is eval-verified.
-        if op.op_type == "real_div" {
-            if let Some(new_ops) = try_substitute_rsqrt(block, i) {
-                let Some(original_output) = op.outputs.first().cloned() else {
-                    i += 1;
-                    continue;
-                };
-                let Some(last_op) = new_ops.last() else {
-                    i += 1;
-                    continue;
-                };
-                let Some(last_output) = last_op.outputs.first().cloned() else {
-                    i += 1;
-                    continue;
-                };
-                // Find the sqrt op that feeds this real_div.
-                let sqrt_idx = find_sqrt_feeding_real_div(block, i);
+        if op.op_type == "real_div"
+            && let Some(new_ops) = try_substitute_rsqrt(block, i)
+        {
+            let Some(original_output) = op.outputs.first().cloned() else {
+                i += 1;
+                continue;
+            };
+            let Some(last_op) = new_ops.last() else {
+                i += 1;
+                continue;
+            };
+            let Some(last_output) = last_op.outputs.first().cloned() else {
+                i += 1;
+                continue;
+            };
+            // Find the sqrt op that feeds this real_div.
+            let sqrt_idx = find_sqrt_feeding_real_div(block, i);
 
-                // Before removing sqrt, check if other ops reference its output.
-                let sqrt_has_other_consumers = sqrt_idx.is_some_and(|si| {
-                    let sqrt_output = block.operations[si]
-                        .outputs
-                        .first()
-                        .cloned()
-                        .unwrap_or_default();
-                    block.operations.iter().enumerate().any(|(idx, o)| {
-                        idx != i
-                            && idx != si
-                            && o.inputs
-                                .values()
-                                .any(|v| matches!(v, Value::Reference(n) if n == &sqrt_output))
-                    }) || block.outputs.contains(&sqrt_output)
-                });
+            // Before removing sqrt, check if other ops reference its output.
+            let sqrt_has_other_consumers = sqrt_idx.is_some_and(|si| {
+                let sqrt_output = block.operations[si]
+                    .outputs
+                    .first()
+                    .cloned()
+                    .unwrap_or_default();
+                block.operations.iter().enumerate().any(|(idx, o)| {
+                    idx != i
+                        && idx != si
+                        && o.inputs
+                            .values()
+                            .any(|v| matches!(v, Value::Reference(n) if n == &sqrt_output))
+                }) || block.outputs.contains(&sqrt_output)
+            });
 
-                // If another op consumes the sqrt output, skip the substitution.
-                if sqrt_has_other_consumers {
-                    i += 1;
-                    continue;
-                }
+            // If another op consumes the sqrt output, skip the substitution.
+            if sqrt_has_other_consumers {
+                i += 1;
+                continue;
+            }
 
-                // Remove the real_div first (it's at index i).
-                block.operations.remove(i);
-                // If sqrt was before real_div, its index is still valid.
-                if let Some(si) = sqrt_idx {
-                    if si < i {
-                        block.operations.remove(si);
-                        // Adjust i since we removed an op before it.
-                        let insert_at = si;
-                        let count = new_ops.len();
-                        for (j, new_op) in new_ops.into_iter().enumerate() {
-                            block.operations.insert(insert_at + j, new_op);
-                        }
-                        if last_output != original_output {
-                            replace_reference(block, &original_output, &last_output);
-                        }
-                        i = insert_at + count;
-                    } else {
-                        // sqrt was after real_div (unusual); adjust for real_div removal.
-                        let adj_si = si - 1;
-                        block.operations.remove(adj_si);
-                        let count = new_ops.len();
-                        for (j, new_op) in new_ops.into_iter().enumerate() {
-                            block.operations.insert(i + j, new_op);
-                        }
-                        if last_output != original_output {
-                            replace_reference(block, &original_output, &last_output);
-                        }
-                        i += count;
+            // Remove the real_div first (it's at index i).
+            block.operations.remove(i);
+            // If sqrt was before real_div, its index is still valid.
+            if let Some(si) = sqrt_idx {
+                if si < i {
+                    block.operations.remove(si);
+                    // Adjust i since we removed an op before it.
+                    let insert_at = si;
+                    let count = new_ops.len();
+                    for (j, new_op) in new_ops.into_iter().enumerate() {
+                        block.operations.insert(insert_at + j, new_op);
                     }
+                    if last_output != original_output {
+                        replace_reference(block, &original_output, &last_output);
+                    }
+                    i = insert_at + count;
                 } else {
-                    // No sqrt found — just replace real_div with pow.
+                    // sqrt was after real_div (unusual); adjust for real_div removal.
+                    let adj_si = si - 1;
+                    block.operations.remove(adj_si);
                     let count = new_ops.len();
                     for (j, new_op) in new_ops.into_iter().enumerate() {
                         block.operations.insert(i + j, new_op);
@@ -160,8 +150,18 @@ fn substitute_in_block(block: &mut Block) {
                     }
                     i += count;
                 }
-                continue;
+            } else {
+                // No sqrt found — just replace real_div with pow.
+                let count = new_ops.len();
+                for (j, new_op) in new_ops.into_iter().enumerate() {
+                    block.operations.insert(i + j, new_op);
+                }
+                if last_output != original_output {
+                    replace_reference(block, &original_output, &last_output);
+                }
+                i += count;
             }
+            continue;
         }
 
         // Only substitute ops the ANE can't run natively.
@@ -367,10 +367,8 @@ fn try_fuse_silu(block: &Block, mul_idx: usize) -> Option<(Operation, usize)> {
     // Try both orderings: mul(a, sigmoid(a)) and mul(sigmoid(a), a).
     let (sigmoid_output, raw_input) = if let Some(r) = match_sigmoid_input(block, &y_ref, &x_ref) {
         r
-    } else if let Some(r) = match_sigmoid_input(block, &x_ref, &y_ref) {
-        r
     } else {
-        return None;
+        match_sigmoid_input(block, &x_ref, &y_ref)?
     };
 
     // Find sigmoid op index.

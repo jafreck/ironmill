@@ -23,24 +23,16 @@ rand = { workspace = true }
 statrs = { workspace = true }
 memmap2 = { workspace = true }
 faer = { version = "0.24", optional = true }
-rayon = "1.11"
+rayon = "1.12"
 tempfile = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 
 [[bench]]
 name = "pipeline"
-harness = false
-
-[[bench]]
-name = "passes"
-harness = false
-
-[[bench]]
-name = "weight_formats"
 harness = false
 
 [features]

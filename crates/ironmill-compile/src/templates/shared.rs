@@ -792,7 +792,10 @@ pub(super) fn emit_attention_core(
 
     // GQA: expand K and V heads when using grouped query attention
     let (k_expanded, v_expanded) = if config.num_attention_heads != ctx.effective_num_kv_heads {
-        if config.num_attention_heads % ctx.effective_num_kv_heads != 0 {
+        if !config
+            .num_attention_heads
+            .is_multiple_of(ctx.effective_num_kv_heads)
+        {
             return Err(MilError::Validation(format!(
                 "num_attention_heads ({}) must be divisible by num_key_value_heads ({})",
                 config.num_attention_heads, ctx.effective_num_kv_heads

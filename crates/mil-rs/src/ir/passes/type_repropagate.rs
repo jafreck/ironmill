@@ -198,10 +198,10 @@ fn infer_tile_output(op: &Operation, type_map: &HashMap<String, TensorType>) -> 
     if let Some(reps) = reps {
         let mut out_shape = input_type.shape.clone();
         for (i, &rep) in reps.iter().enumerate() {
-            if i < out_shape.len() {
-                if let Some(d) = out_shape[i] {
-                    out_shape[i] = Some(d * rep as usize);
-                }
+            if i < out_shape.len()
+                && let Some(d) = out_shape[i]
+            {
+                out_shape[i] = Some(d * rep as usize);
             }
         }
         Some(TensorType::with_dynamic_shape(

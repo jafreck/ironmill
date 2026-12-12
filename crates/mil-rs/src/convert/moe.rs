@@ -536,10 +536,10 @@ fn detect_by_name(
     }
 
     // If no named router, try structural router detection
-    if router_indices.is_empty() {
-        if let Some(router) = find_router_pattern(ops, output_map) {
-            router_indices = router.op_indices;
-        }
+    if router_indices.is_empty()
+        && let Some(router) = find_router_pattern(ops, output_map)
+    {
+        router_indices = router.op_indices;
     }
 
     // Sort expert groups by expert ID
@@ -735,10 +735,10 @@ fn are_parallel(group: &[usize], ops: &[Operation], output_map: &HashMap<String,
     let group_set: HashSet<usize> = group.iter().copied().collect();
     for &idx in group {
         for ref_name in collect_op_references(&ops[idx]) {
-            if let Some(&producer) = output_map.get(&ref_name) {
-                if group_set.contains(&producer) {
-                    return false;
-                }
+            if let Some(&producer) = output_map.get(&ref_name)
+                && group_set.contains(&producer)
+            {
+                return false;
             }
         }
     }
@@ -886,10 +886,10 @@ fn extract_subprogram(
         }
     }
     // Fallback: use last op's outputs
-    if block.outputs.is_empty() {
-        if let Some(&last_idx) = indices.last() {
-            block.outputs = ops[last_idx].outputs.clone();
-        }
+    if block.outputs.is_empty()
+        && let Some(&last_idx) = indices.last()
+    {
+        block.outputs = ops[last_idx].outputs.clone();
     }
 
     let mut func = Function::new(func_name);

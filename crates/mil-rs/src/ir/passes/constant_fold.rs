@@ -30,12 +30,11 @@ impl Pass for ConstantFoldPass {
                 // 1. Build a map from value name → constant Value for all `const` ops.
                 let mut constants: HashMap<String, Value> = HashMap::new();
                 for op in &block.operations {
-                    if op.op_type == "const" {
-                        if let Some(val) = op.inputs.get("val").or_else(|| op.attributes.get("val"))
-                        {
-                            for out in &op.outputs {
-                                constants.insert(out.clone(), val.clone());
-                            }
+                    if op.op_type == "const"
+                        && let Some(val) = op.inputs.get("val").or_else(|| op.attributes.get("val"))
+                    {
+                        for out in &op.outputs {
+                            constants.insert(out.clone(), val.clone());
                         }
                     }
                 }

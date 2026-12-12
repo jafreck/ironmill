@@ -277,13 +277,13 @@ fn check_tensor_type(
 
     // Per-dimension size limit.
     for (i, dim) in ty.shape.iter().enumerate() {
-        if let Some(d) = dim {
-            if *d > ANE_MAX_DIM {
-                warnings.push(format!(
-                    "function '{func_name}' input '{input_name}' dim {i} = {d} \
+        if let Some(d) = dim
+            && *d > ANE_MAX_DIM
+        {
+            warnings.push(format!(
+                "function '{func_name}' input '{input_name}' dim {i} = {d} \
                      exceeds ANE limit of {ANE_MAX_DIM}"
-                ));
-            }
+            ));
         }
     }
 
@@ -409,12 +409,12 @@ pub fn build_type_map(func: &Function) -> HashMap<String, TensorType> {
         }
 
         // For const ops, extract the type from the tensor value.
-        if op.op_type == "const" {
-            if let Some(Value::Tensor { shape, dtype, .. }) = op.inputs.get("val") {
-                let ty = TensorType::new(*dtype, shape.clone());
-                for out_name in &op.outputs {
-                    types.entry(out_name.clone()).or_insert_with(|| ty.clone());
-                }
+        if op.op_type == "const"
+            && let Some(Value::Tensor { shape, dtype, .. }) = op.inputs.get("val")
+        {
+            let ty = TensorType::new(*dtype, shape.clone());
+            for out_name in &op.outputs {
+                types.entry(out_name.clone()).or_insert_with(|| ty.clone());
             }
         }
     }
@@ -499,35 +499,31 @@ fn check_conv_constraints(
 
     // Kernel dimensions from the weight tensor: [C_out, C_in/groups, K_h, K_w].
     let weight_shape = resolve_input_shape(op, "weight", type_map);
-    if let Some(ref shape) = weight_shape {
-        if shape.len() >= 4 {
-            if let (Some(kh), Some(kw)) = (shape[2], shape[3]) {
-                if kh > ANE_MAX_CONV_KERNEL || kw > ANE_MAX_CONV_KERNEL {
-                    return (
-                        Some(format!(
-                            "conv kernel {kh}\u{00d7}{kw} exceeds ANE limit of \
+    if let Some(ref shape) = weight_shape
+        && shape.len() >= 4
+        && let (Some(kh), Some(kw)) = (shape[2], shape[3])
+        && (kh > ANE_MAX_CONV_KERNEL || kw > ANE_MAX_CONV_KERNEL)
+    {
+        return (
+            Some(format!(
+                "conv kernel {kh}\u{00d7}{kw} exceeds ANE limit of \
                              {ANE_MAX_CONV_KERNEL}\u{00d7}{ANE_MAX_CONV_KERNEL}"
-                        )),
-                        annotations,
-                    );
-                }
-            }
-        }
+            )),
+            annotations,
+        );
     }
 
     // Input channel alignment.
     let input_shape = resolve_input_shape(op, "x", type_map);
-    if let Some(ref shape) = input_shape {
-        if shape.len() >= 2 {
-            if let Some(channels) = shape[1] {
-                if channels % ANE_CHANNEL_ALIGN != 0 {
-                    annotations.push(format!(
-                        "input channels ({channels}) not aligned to \
+    if let Some(ref shape) = input_shape
+        && shape.len() >= 2
+        && let Some(channels) = shape[1]
+        && channels % ANE_CHANNEL_ALIGN != 0
+    {
+        annotations.push(format!(
+            "input channels ({channels}) not aligned to \
                          {ANE_CHANNEL_ALIGN} \u{2014} may reduce ANE throughput"
-                    ));
-                }
-            }
-        }
+        ));
     }
 
     (None, annotations)
@@ -543,37 +539,34 @@ fn check_matmul_constraints(
     // For matmul, x is [..., M, K] — inner dim is the last dim of x.
     if op.op_type == "matmul" {
         let x_shape = resolve_input_shape(op, "x", type_map);
-        if let Some(ref shape) = x_shape {
-            if let Some(&Some(inner)) = shape.last() {
-                if inner > ANE_MAX_INNER_DIM {
-                    return (
-                        Some(format!(
-                            "inner dimension ({inner}) exceeds ANE limit of {ANE_MAX_INNER_DIM}"
-                        )),
-                        annotations,
-                    );
-                }
-            }
+        if let Some(ref shape) = x_shape
+            && let Some(&Some(inner)) = shape.last()
+            && inner > ANE_MAX_INNER_DIM
+        {
+            return (
+                Some(format!(
+                    "inner dimension ({inner}) exceeds ANE limit of {ANE_MAX_INNER_DIM}"
+                )),
+                annotations,
+            );
         }
     }
 
     // For linear, weight shape is [out_features, in_features].
     if op.op_type == "linear" {
         let weight_shape = resolve_input_shape(op, "weight", type_map);
-        if let Some(ref shape) = weight_shape {
-            if shape.len() >= 2 {
-                if let Some(in_features) = shape[1] {
-                    if in_features > ANE_MAX_INNER_DIM {
-                        return (
-                            Some(format!(
-                                "inner dimension ({in_features}) exceeds ANE limit of \
+        if let Some(ref shape) = weight_shape
+            && shape.len() >= 2
+            && let Some(in_features) = shape[1]
+            && in_features > ANE_MAX_INNER_DIM
+        {
+            return (
+                Some(format!(
+                    "inner dimension ({in_features}) exceeds ANE limit of \
                                  {ANE_MAX_INNER_DIM}"
-                            )),
-                            annotations,
-                        );
-                    }
-                }
-            }
+                )),
+                annotations,
+            );
         }
     }
 
@@ -591,22 +584,22 @@ fn check_alignment_constraints(
     let mut annotations = Vec::new();
 
     let input_shape = resolve_input_shape(op, "x", type_map);
-    if let Some(ref shape) = input_shape {
-        if let Some(&Some(innermost)) = shape.last() {
-            let elem_bytes = match resolve_input_dtype_bytes(op, "x", type_map) {
-                Ok(b) => b,
-                Err(msg) => {
-                    annotations.push(format!("cannot determine byte alignment: {msg}"));
-                    return (None, annotations);
-                }
-            };
-            let stride_bytes = innermost * elem_bytes;
-            if stride_bytes % ANE_BYTE_ALIGNMENT != 0 {
-                annotations.push(format!(
-                    "innermost stride ({stride_bytes} bytes) not aligned to \
-                     {ANE_BYTE_ALIGNMENT} bytes \u{2014} may cause slower ANE memory access"
-                ));
+    if let Some(ref shape) = input_shape
+        && let Some(&Some(innermost)) = shape.last()
+    {
+        let elem_bytes = match resolve_input_dtype_bytes(op, "x", type_map) {
+            Ok(b) => b,
+            Err(msg) => {
+                annotations.push(format!("cannot determine byte alignment: {msg}"));
+                return (None, annotations);
             }
+        };
+        let stride_bytes = innermost * elem_bytes;
+        if stride_bytes % ANE_BYTE_ALIGNMENT != 0 {
+            annotations.push(format!(
+                "innermost stride ({stride_bytes} bytes) not aligned to \
+                     {ANE_BYTE_ALIGNMENT} bytes \u{2014} may cause slower ANE memory access"
+            ));
         }
     }
 
@@ -663,18 +656,16 @@ fn check_gather_performance(op: &Operation, type_map: &HashMap<String, TensorTyp
 fn check_transpose_performance(op: &Operation) -> Vec<String> {
     let mut annotations = Vec::new();
 
-    if let Some(Value::List(perm)) = op.attributes.get("perm") {
-        if perm.len() >= 2 {
-            if let Some(Value::Int(dest)) = perm.get(1) {
-                if *dest != 1 {
-                    annotations.push(
-                        "transpose moves channel dimension \u{2014} may force \
+    if let Some(Value::List(perm)) = op.attributes.get("perm")
+        && perm.len() >= 2
+        && let Some(Value::Int(dest)) = perm.get(1)
+        && *dest != 1
+    {
+        annotations.push(
+            "transpose moves channel dimension \u{2014} may force \
                          expensive reformatting on ANE"
-                            .to_string(),
-                    );
-                }
-            }
-        }
+                .to_string(),
+        );
     }
 
     annotations
@@ -849,19 +840,18 @@ fn output_spatial_dims(
     op: &Operation,
     type_map: &HashMap<String, TensorType>,
 ) -> Option<(usize, usize)> {
-    if let Some(Some(ty)) = op.output_types.first() {
-        if ty.shape.len() >= 4 {
-            if let (Some(h), Some(w)) = (ty.shape[2], ty.shape[3]) {
-                return Some((h, w));
-            }
-        }
+    if let Some(Some(ty)) = op.output_types.first()
+        && ty.shape.len() >= 4
+        && let (Some(h), Some(w)) = (ty.shape[2], ty.shape[3])
+    {
+        return Some((h, w));
     }
     // Fall back to input spatial dims (approximation ignoring stride/padding).
     let input_shape = resolve_input_shape(op, "x", type_map)?;
-    if input_shape.len() >= 4 {
-        if let (Some(h), Some(w)) = (input_shape[2], input_shape[3]) {
-            return Some((h, w));
-        }
+    if input_shape.len() >= 4
+        && let (Some(h), Some(w)) = (input_shape[2], input_shape[3])
+    {
+        return Some((h, w));
     }
     None
 }

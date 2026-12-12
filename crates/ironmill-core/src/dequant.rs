@@ -102,7 +102,7 @@ pub fn dequant_affine(
     let read_q = |i: usize| -> f32 {
         if bit_width == 4 {
             let byte = quantized_data[i / 2];
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 (byte & 0x0F) as f32
             } else {
                 ((byte >> 4) & 0x0F) as f32
@@ -204,11 +204,7 @@ pub fn dequant_affine_with_g_idx(
     let scale_elem_size = scale_dtype.byte_size();
     let zp_elem_size = zero_point_dtype.byte_size();
     let n_scale_entries = scale.len() / scale_elem_size;
-    let n_groups_per_row = if rows > 0 {
-        n_scale_entries / rows
-    } else {
-        n_scale_entries
-    };
+    let n_groups_per_row = n_scale_entries.checked_div(rows).unwrap_or(n_scale_entries);
 
     for row in 0..rows {
         for col in 0..cols {

@@ -224,14 +224,12 @@ impl Pass for AffineQuantizePass {
                     }
 
                     // Pack INT4 quantized data (2 values per byte).
-                    if bit_width == 4 {
-                        if let Some(Value::Tensor { data, .. }) =
+                    if bit_width == 4
+                        && let Some(Value::Tensor { data, .. }) =
                             op.attributes.get_mut("quantized_data")
-                        {
-                            let packed =
-                                pack_int4(data.as_bytes().expect("tensor not materialized"));
-                            *data = TensorData::Inline(packed);
-                        }
+                    {
+                        let packed = pack_int4(data.as_bytes().expect("tensor not materialized"));
+                        *data = TensorData::Inline(packed);
                     }
 
                     // Store bit_width as an attribute for downstream consumers.

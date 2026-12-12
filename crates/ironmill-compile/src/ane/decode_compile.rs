@@ -28,12 +28,16 @@ type QkNormWeights = Vec<(Vec<f16>, Vec<f16>)>;
 fn bytes_to_f16(data: &[u8], dtype: ScalarType) -> Option<Vec<f16>> {
     match dtype {
         ScalarType::Float32 => Some(
-            data.chunks_exact(4)
+            data.as_chunks::<4>()
+                .0
+                .iter()
                 .map(|b| f16::from_f32(f32::from_le_bytes([b[0], b[1], b[2], b[3]])))
                 .collect(),
         ),
         ScalarType::Float16 => Some(
-            data.chunks_exact(2)
+            data.as_chunks::<2>()
+                .0
+                .iter()
                 .map(|b| f16::from_le_bytes([b[0], b[1]]))
                 .collect(),
         ),
@@ -63,11 +67,11 @@ pub fn extract_rope_caches(program: &Program) -> Option<RopeCacheData> {
     for op in &func.body.operations {
         if op.op_type == "const" {
             let tensor = op.inputs.get("val").or_else(|| op.attributes.get("val"));
-            if let Some(Value::Tensor { data, shape, dtype }) = tensor {
-                if let Some(bytes) = data.as_bytes() {
-                    for out in &op.outputs {
-                        const_map.insert(out.as_str(), (bytes, shape.as_slice(), *dtype));
-                    }
+            if let Some(Value::Tensor { data, shape, dtype }) = tensor
+                && let Some(bytes) = data.as_bytes()
+            {
+                for out in &op.outputs {
+                    const_map.insert(out.as_str(), (bytes, shape.as_slice(), *dtype));
                 }
             }
         }
@@ -88,24 +92,24 @@ pub fn extract_rope_caches(program: &Program) -> Option<RopeCacheData> {
         }
 
         // Trace the gather's "x" input back to a const table.
-        if let Some(Value::Reference(cache_ref)) = op.inputs.get("x") {
-            if let Some(&(data, shape, dtype)) = const_map.get(cache_ref.as_str()) {
-                if shape.len() < 2 {
-                    continue;
-                }
-                let f16_values = match bytes_to_f16(data, dtype) {
-                    Some(v) => v,
-                    None => continue,
-                };
-                let num_pos = shape[0];
-                let dim = shape[1];
+        if let Some(Value::Reference(cache_ref)) = op.inputs.get("x")
+            && let Some(&(data, shape, dtype)) = const_map.get(cache_ref.as_str())
+        {
+            if shape.len() < 2 {
+                continue;
+            }
+            let f16_values = match bytes_to_f16(data, dtype) {
+                Some(v) => v,
+                None => continue,
+            };
+            let num_pos = shape[0];
+            let dim = shape[1];
 
-                if is_cos && cos_result.is_none() {
-                    cos_result = Some((f16_values.clone(), num_pos, dim));
-                }
-                if is_sin && sin_result.is_none() {
-                    sin_result = Some((f16_values, num_pos, dim));
-                }
+            if is_cos && cos_result.is_none() {
+                cos_result = Some((f16_values.clone(), num_pos, dim));
+            }
+            if is_sin && sin_result.is_none() {
+                sin_result = Some((f16_values, num_pos, dim));
             }
         }
     }
@@ -166,19 +170,19 @@ pub fn extract_qk_norm_weights(program: &Program) -> Result<Option<QkNormWeights
         };
 
         let tensor = op.inputs.get("val").or_else(|| op.attributes.get("val"));
-        if let Some(Value::Tensor { data, shape, dtype }) = tensor {
-            if shape.len() == 1 {
-                let Some(data) = data.as_bytes() else {
-                    continue;
-                };
-                let Some(values) = bytes_to_f16(data, *dtype) else {
-                    continue;
-                };
-                if is_q_norm {
-                    q_norms.insert(layer_idx, values);
-                } else {
-                    k_norms.insert(layer_idx, values);
-                }
+        if let Some(Value::Tensor { data, shape, dtype }) = tensor
+            && shape.len() == 1
+        {
+            let Some(data) = data.as_bytes() else {
+                continue;
+            };
+            let Some(values) = bytes_to_f16(data, *dtype) else {
+                continue;
+            };
+            if is_q_norm {
+                q_norms.insert(layer_idx, values);
+            } else {
+                k_norms.insert(layer_idx, values);
             }
         }
     }
@@ -283,10 +287,10 @@ pub fn replace_gather_with_inputs(program: &mut Program) {
 
         for op in &mut func.body.operations {
             for val in op.inputs.values_mut() {
-                if let Value::Reference(r) = val {
-                    if let Some(new_name) = rename_map.get(r.as_str()) {
-                        *r = new_name.clone();
-                    }
+                if let Value::Reference(r) = val
+                    && let Some(new_name) = rename_map.get(r.as_str())
+                {
+                    *r = new_name.clone();
                 }
             }
         }
@@ -582,17 +586,17 @@ pub fn extract_cpu_weight(sub: &SubProgram, _label: &str) -> Option<CpuWeight> {
     for op in &func.body.operations {
         if op.op_type == "const" {
             let tensor = op.inputs.get("val").or_else(|| op.attributes.get("val"));
-            if let Some(Value::Tensor { data, shape, dtype }) = tensor {
-                if shape.len() >= 2 && data.byte_len() > best.as_ref().map_or(0, |b| b.0) {
-                    if let Some(bytes) = data.as_bytes() {
-                        best = Some((
-                            data.byte_len(),
-                            bytes.to_vec(),
-                            [shape[0], shape[1]],
-                            *dtype,
-                        ));
-                    }
-                }
+            if let Some(Value::Tensor { data, shape, dtype }) = tensor
+                && shape.len() >= 2
+                && data.byte_len() > best.as_ref().map_or(0, |b| b.0)
+                && let Some(bytes) = data.as_bytes()
+            {
+                best = Some((
+                    data.byte_len(),
+                    bytes.to_vec(),
+                    [shape[0], shape[1]],
+                    *dtype,
+                ));
             }
         }
     }
@@ -629,16 +633,16 @@ pub fn extract_1d_weight(sub: &SubProgram, hint: &str) -> Option<Vec<f16>> {
             continue;
         }
         let tensor = op.inputs.get("val").or_else(|| op.attributes.get("val"));
-        if let Some(Value::Tensor { data, shape, dtype }) = tensor {
-            if shape.len() == 1 {
-                let Some(data) = data.as_bytes() else {
-                    continue;
-                };
-                let Some(values) = bytes_to_f16(data, *dtype) else {
-                    continue;
-                };
-                return Some(values);
-            }
+        if let Some(Value::Tensor { data, shape, dtype }) = tensor
+            && shape.len() == 1
+        {
+            let Some(data) = data.as_bytes() else {
+                continue;
+            };
+            let Some(values) = bytes_to_f16(data, *dtype) else {
+                continue;
+            };
+            return Some(values);
         }
     }
     None
@@ -681,24 +685,25 @@ pub fn convert_f32_consts_to_f16(program: &mut Program) -> crate::error::Result<
                     shape: _,
                     dtype,
                 } = val
+                    && *dtype == ScalarType::Float32
                 {
-                    if *dtype == ScalarType::Float32 {
-                        let bytes = data.as_bytes().ok_or_else(|| {
-                            crate::error::CompileError::WeightLoadError(
-                                "tensor not materialized".into(),
-                            )
-                        })?;
-                        let f32_values: Vec<f32> = bytes
-                            .chunks_exact(4)
-                            .map(|b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                            .collect();
-                        let f16_bytes: Vec<u8> = f32_values
-                            .iter()
-                            .flat_map(|&v| f16::from_f32(v).to_le_bytes())
-                            .collect();
-                        *data = mil_rs::ir::TensorData::Inline(f16_bytes);
-                        *dtype = ScalarType::Float16;
-                    }
+                    let bytes = data.as_bytes().ok_or_else(|| {
+                        crate::error::CompileError::WeightLoadError(
+                            "tensor not materialized".into(),
+                        )
+                    })?;
+                    let f32_values: Vec<f32> = bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b))
+                        .collect();
+                    let f16_bytes: Vec<u8> = f32_values
+                        .iter()
+                        .flat_map(|&v| f16::from_f32(v).to_le_bytes())
+                        .collect();
+                    *data = mil_rs::ir::TensorData::Inline(f16_bytes);
+                    *dtype = ScalarType::Float16;
                 }
             }
             for t in op.output_types.iter_mut().flatten() {
@@ -735,46 +740,45 @@ pub fn convert_f32_consts_to_f16(program: &mut Program) -> crate::error::Result<
 pub fn apply_min_seq_padding(program: &mut Program, min_seq: usize) {
     for func in program.functions.values_mut() {
         for (_, ty) in &mut func.inputs {
-            if ty.shape.len() >= 4 {
-                if let Some(s) = ty.shape[3] {
-                    if s < min_seq {
-                        ty.shape[3] = Some(min_seq);
-                    }
-                }
+            if ty.shape.len() >= 4
+                && let Some(s) = ty.shape[3]
+                && s < min_seq
+            {
+                ty.shape[3] = Some(min_seq);
             }
         }
         for op in &mut func.body.operations {
             for t in op.output_types.iter_mut().flatten() {
-                if t.shape.len() >= 4 {
-                    if let Some(s) = t.shape[3] {
-                        if s < min_seq {
-                            t.shape[3] = Some(min_seq);
-                        }
-                    }
+                if t.shape.len() >= 4
+                    && let Some(s) = t.shape[3]
+                    && s < min_seq
+                {
+                    t.shape[3] = Some(min_seq);
                 }
             }
-            if op.op_type == "reshape" {
-                if let Some(Value::Tensor { shape, data, dtype }) = op.inputs.get_mut("shape") {
-                    if shape.len() == 1 && *dtype == ScalarType::Int32 {
-                        let ndims = shape[0];
-                        if let Some(data) = data.as_bytes_mut() {
-                            if ndims >= 4 && data.len() >= ndims * 4 {
-                                let off = (ndims - 1) * 4;
-                                let last = i32::from_le_bytes([
-                                    data[off],
-                                    data[off + 1],
-                                    data[off + 2],
-                                    data[off + 3],
-                                ]);
-                                if last > 0 && (last as usize) < min_seq {
-                                    let b = (min_seq as i32).to_le_bytes();
-                                    data[off] = b[0];
-                                    data[off + 1] = b[1];
-                                    data[off + 2] = b[2];
-                                    data[off + 3] = b[3];
-                                }
-                            }
-                        }
+            if op.op_type == "reshape"
+                && let Some(Value::Tensor { shape, data, dtype }) = op.inputs.get_mut("shape")
+                && shape.len() == 1
+                && *dtype == ScalarType::Int32
+            {
+                let ndims = shape[0];
+                if let Some(data) = data.as_bytes_mut()
+                    && ndims >= 4
+                    && data.len() >= ndims * 4
+                {
+                    let off = (ndims - 1) * 4;
+                    let last = i32::from_le_bytes([
+                        data[off],
+                        data[off + 1],
+                        data[off + 2],
+                        data[off + 3],
+                    ]);
+                    if last > 0 && (last as usize) < min_seq {
+                        let b = (min_seq as i32).to_le_bytes();
+                        data[off] = b[0];
+                        data[off + 1] = b[1];
+                        data[off + 2] = b[2];
+                        data[off + 3] = b[3];
                     }
                 }
             }

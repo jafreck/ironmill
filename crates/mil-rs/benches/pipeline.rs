@@ -27,7 +27,7 @@ fn whisper_fixture() -> Option<PathBuf> {
 fn bench_onnx_to_program(c: &mut Criterion) {
     let mut group = c.benchmark_group("onnx_to_program");
     for &model in MODELS {
-        let mut onnx = read_onnx(fixture_path(model)).expect("read_onnx");
+        let onnx = read_onnx(fixture_path(model)).expect("read_onnx");
         group.bench_with_input(BenchmarkId::new("parse", model), &onnx, |b, onnx| {
             b.iter(|| {
                 let mut model = onnx.clone();

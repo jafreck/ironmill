@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/jafreck/ironmill"
-rust-version = "1.85"
+rust-version = "1.95"
 
 [workspace.dependencies]
 mil-rs = { path = "crates/mil-rs", version = "0.1.0" }
@@ -30,14 +30,14 @@ serde_json = "1"
 tempfile = "3"
 half = { version = "2", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
-toml = { version = "1.1", features = ["parse", "display"] }
+toml = { version = "1.2", features = ["parse", "display"] }
 glob-match = "0.2"
-statrs = "0.18"
+statrs = "0.19"
 rand = "0.10"
 log = "0.4"
 tracing = "0.1"
-rayon = "1.11"
-safetensors = "0.7"
+rayon = "1.12"
+safetensors = "0.8"
 memmap2 = "0.9"
 cc = "1"
 

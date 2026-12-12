@@ -36,8 +36,10 @@ pub(crate) fn read_int_list(value: &Value) -> Option<Vec<i64>> {
             let bytes = data.as_bytes()?;
             Some(
                 bytes
-                    .chunks_exact(4)
-                    .map(|c: &[u8]| i32::from_le_bytes(c.try_into().unwrap()) as i64)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| i32::from_le_bytes(*c) as i64)
                     .collect(),
             )
         }

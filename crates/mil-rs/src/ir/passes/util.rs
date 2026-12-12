@@ -156,12 +156,12 @@ pub(crate) fn patch_references(body: &mut Block, replacements: &[(String, String
         super::replace_reference(body, old_name, new_name);
         // The mul op's `x` input was also rewritten — fix it back.
         for op in &mut body.operations {
-            if op.op_type == "mul" && op.outputs.iter().any(|o| o == new_name) {
-                if let Some(Value::Reference(r)) = op.inputs.get_mut("x") {
-                    if r == new_name {
-                        *r = old_name.clone();
-                    }
-                }
+            if op.op_type == "mul"
+                && op.outputs.iter().any(|o| o == new_name)
+                && let Some(Value::Reference(r)) = op.inputs.get_mut("x")
+                && r == new_name
+            {
+                *r = old_name.clone();
             }
         }
     }
@@ -176,10 +176,12 @@ pub(crate) fn patch_references(body: &mut Block, replacements: &[(String, String
 /// Debug-asserts that `data.len()` is a multiple of 2.
 pub(crate) fn fp16_bytes_to_f32(data: &[u8]) -> Vec<f32> {
     debug_assert!(
-        data.len() % 2 == 0,
+        data.len().is_multiple_of(2),
         "FP16 tensor data length must be a multiple of 2"
     );
-    data.chunks_exact(2)
+    data.as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
         .collect()
 }

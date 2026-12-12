@@ -393,17 +393,17 @@ fn discover_shard_files(model_dir: &Path) -> Result<Vec<std::path::PathBuf>> {
         let mut seen = std::collections::HashSet::new();
         let mut shard_files = Vec::new();
         for filename in weight_map.values() {
-            if let Some(f) = filename.as_str() {
-                if seen.insert(f.to_string()) {
-                    let path = model_dir.join(f);
-                    if !path.exists() {
-                        return Err(MilError::Validation(format!(
-                            "shard file not found: {}",
-                            path.display()
-                        )));
-                    }
-                    shard_files.push(path);
+            if let Some(f) = filename.as_str()
+                && seen.insert(f.to_string())
+            {
+                let path = model_dir.join(f);
+                if !path.exists() {
+                    return Err(MilError::Validation(format!(
+                        "shard file not found: {}",
+                        path.display()
+                    )));
                 }
+                shard_files.push(path);
             }
         }
 
@@ -620,7 +620,7 @@ fn safetensors_dtype_to_scalar(dtype: safetensors::Dtype) -> Result<ScalarType> 
 /// Each pair of bytes is read as a bf16 value, converted through f32 to f16.
 fn convert_bf16_to_f16(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
-    for chunk in data.chunks_exact(2) {
+    for chunk in data.as_chunks::<2>().0 {
         let bf = half::bf16::from_le_bytes([chunk[0], chunk[1]]);
         let fp = half::f16::from_f32(bf.to_f32());
         out.extend_from_slice(&fp.to_le_bytes());
@@ -630,7 +630,7 @@ fn convert_bf16_to_f16(data: &[u8]) -> Vec<u8> {
 
 fn convert_f32_to_f16(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 2);
-    for chunk in data.chunks_exact(4) {
+    for chunk in data.as_chunks::<4>().0 {
         let f = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let fp = half::f16::from_f32(f);
         out.extend_from_slice(&fp.to_le_bytes());

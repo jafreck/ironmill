@@ -55,10 +55,10 @@ fn detect_chip_model() -> String {
         let text = String::from_utf8_lossy(&output.stdout);
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("Chip:") || trimmed.starts_with("Processor Name:") {
-                if let Some(val) = trimmed.split(':').nth(1) {
-                    return val.trim().to_string();
-                }
+            if (trimmed.starts_with("Chip:") || trimmed.starts_with("Processor Name:"))
+                && let Some(val) = trimmed.split(':').nth(1)
+            {
+                return val.trim().to_string();
             }
         }
     }
@@ -82,10 +82,10 @@ fn detect_gpu_cores() -> u32 {
         let text = String::from_utf8_lossy(&output.stdout);
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.contains("Total Number of Cores:") || trimmed.contains("Cores:") {
-                if let Some(num) = extract_number(trimmed) {
-                    return num as u32;
-                }
+            if (trimmed.contains("Total Number of Cores:") || trimmed.contains("Cores:"))
+                && let Some(num) = extract_number(trimmed)
+            {
+                return num as u32;
             }
         }
     }

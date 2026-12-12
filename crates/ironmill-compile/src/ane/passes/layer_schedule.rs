@@ -443,8 +443,8 @@ impl Pass for LayerSchedulePass {
                 if prec == OpPrecision::None {
                     continue;
                 }
-                for idx in layer.op_range.0..layer.op_range.1 {
-                    let op_name = &function.body.operations[idx].name;
+                for op in &function.body.operations[layer.op_range.0..layer.op_range.1] {
+                    let op_name = &op.name;
                     all_rules.push(PrecisionRule {
                         pattern: op_name.clone(),
                         precision: prec,

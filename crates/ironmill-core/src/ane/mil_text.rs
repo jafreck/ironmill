@@ -470,21 +470,21 @@ impl<'a> MilTextEmitter<'a> {
     fn infer_output_type_from_inputs(&self, op: &Operation) -> Result<Option<TensorType>> {
         // First, check if any input is a reference we can look up in the type map.
         // Prefer "x" input (the primary operand for most ops).
-        if let Some(Value::Reference(name)) = op.inputs.get("x") {
-            if let Some(ty) = self.type_map.get(name) {
-                // For reduce ops, collapse the reduced axis.
-                if op.op_type.starts_with("reduce_") {
-                    return Ok(Some(self.reduce_output_type(ty, op)?));
-                }
-                return Ok(Some(ty.clone()));
+        if let Some(Value::Reference(name)) = op.inputs.get("x")
+            && let Some(ty) = self.type_map.get(name)
+        {
+            // For reduce ops, collapse the reduced axis.
+            if op.op_type.starts_with("reduce_") {
+                return Ok(Some(self.reduce_output_type(ty, op)?));
             }
+            return Ok(Some(ty.clone()));
         }
         // Try any reference input.
         for val in op.inputs.values() {
-            if let Value::Reference(name) = val {
-                if let Some(ty) = self.type_map.get(name) {
-                    return Ok(Some(ty.clone()));
-                }
+            if let Value::Reference(name) = val
+                && let Some(ty) = self.type_map.get(name)
+            {
+                return Ok(Some(ty.clone()));
             }
         }
         // Check for inline Tensor values.
@@ -569,8 +569,10 @@ impl<'a> MilTextEmitter<'a> {
                     .as_bytes()
                     .ok_or_else(|| MilError::Validation("tensor not materialized".into()))?;
                 Ok(bytes
-                    .chunks_exact(4)
-                    .map(|c: &[u8]| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as i64)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| i32::from_le_bytes(*c) as i64)
                     .collect())
             }
             _ => Ok(vec![]),
@@ -635,7 +637,7 @@ fn to_ane_weight_shape(shape: &[usize]) -> Vec<usize> {
 /// Used for inline tensor literals in op arguments (e.g., reshape shape).
 fn format_tensor_elements(data: &[u8], dtype: ScalarType) -> Result<String> {
     let elem_size = dtype.byte_size();
-    if elem_size > 1 && data.len() % elem_size != 0 {
+    if elem_size > 1 && !data.len().is_multiple_of(elem_size) {
         return Err(MilError::Validation(format!(
             "data length {} is not divisible by dtype size {} for {:?}",
             data.len(),
@@ -646,24 +648,32 @@ fn format_tensor_elements(data: &[u8], dtype: ScalarType) -> Result<String> {
 
     let s = match dtype {
         ScalarType::Int32 => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]).to_string())
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::Int64 => data
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|b| {
                 i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]).to_string()
             })
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::Float32 => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| format_float(f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64))
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::Float16 => data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| format_float(half::f16::from_le_bytes([b[0], b[1]]).to_f64()))
             .collect::<Vec<_>>()
             .join(","),
@@ -678,17 +688,23 @@ fn format_tensor_elements(data: &[u8], dtype: ScalarType) -> Result<String> {
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::UInt16 => data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| u16::from_le_bytes([b[0], b[1]]).to_string())
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::UInt32 => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]).to_string())
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::UInt64 => data
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|b| {
                 u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]).to_string()
             })
@@ -700,7 +716,9 @@ fn format_tensor_elements(data: &[u8], dtype: ScalarType) -> Result<String> {
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::Float64 => data
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|b| {
                 format_float(f64::from_le_bytes([
                     b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
@@ -709,7 +727,9 @@ fn format_tensor_elements(data: &[u8], dtype: ScalarType) -> Result<String> {
             .collect::<Vec<_>>()
             .join(","),
         ScalarType::Int16 => data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| i16::from_le_bytes([b[0], b[1]]).to_string())
             .collect::<Vec<_>>()
             .join(","),

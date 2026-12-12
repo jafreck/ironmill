@@ -38,10 +38,10 @@ impl BenchmarkSuite for QualitySuite {
             if !model_cfg.path.exists() {
                 continue;
             }
-            if model_cfg.path.extension().and_then(|e| e.to_str()) == Some("onnx") {
-                if let Ok(prog) = compiler::parse_model(model_cfg) {
-                    parsed_programs.insert(model_cfg.name.clone(), prog);
-                }
+            if model_cfg.path.extension().and_then(|e| e.to_str()) == Some("onnx")
+                && let Ok(prog) = compiler::parse_model(model_cfg)
+            {
+                parsed_programs.insert(model_cfg.name.clone(), prog);
             }
         }
 

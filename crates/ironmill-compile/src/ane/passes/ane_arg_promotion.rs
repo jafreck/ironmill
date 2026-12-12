@@ -159,26 +159,26 @@ fn promote_inline_args(operations: &mut Vec<Operation>) {
         // Fix output type for reduce ops: if axes=[1], collapse dim 1 to 1.
         // Also fix downstream ops in the norm chain (add_eps, pow) that
         // should have the same reduced shape until the broadcast mul.
-        if param == "axes" && REDUCE_OPS.contains(&op.op_type.as_str()) {
-            if let Some(Some(out_ty)) = op.output_types.first_mut() {
-                if out_ty.shape.len() >= 2 {
-                    let reduced_shape = out_ty.shape.clone();
-                    out_ty.shape[1] = Some(1);
-                    let new_reduced = out_ty.shape.clone();
+        if param == "axes"
+            && REDUCE_OPS.contains(&op.op_type.as_str())
+            && let Some(Some(out_ty)) = op.output_types.first_mut()
+            && out_ty.shape.len() >= 2
+        {
+            let reduced_shape = out_ty.shape.clone();
+            out_ty.shape[1] = Some(1);
+            let new_reduced = out_ty.shape.clone();
 
-                    // Walk forward: fix ops that consume this reduced
-                    // output and whose types still have the old C dim.
-                    let reduce_out = op.outputs.first().cloned();
-                    if let Some(ref out_name) = reduce_out {
-                        fix_downstream_reduced_types(
-                            operations,
-                            actual_idx + 1,
-                            out_name,
-                            &reduced_shape,
-                            &new_reduced,
-                        );
-                    }
-                }
+            // Walk forward: fix ops that consume this reduced
+            // output and whose types still have the old C dim.
+            let reduce_out = op.outputs.first().cloned();
+            if let Some(ref out_name) = reduce_out {
+                fix_downstream_reduced_types(
+                    operations,
+                    actual_idx + 1,
+                    out_name,
+                    &reduced_shape,
+                    &new_reduced,
+                );
             }
         }
     }
@@ -234,10 +234,10 @@ fn fix_downstream_reduced_types(
 
         // Fix this op's output type if it matches the old shape.
         let op = &mut operations[i];
-        if let Some(Some(out_ty)) = op.output_types.first_mut() {
-            if out_ty.shape == old_shape {
-                out_ty.shape = new_shape.to_vec();
-            }
+        if let Some(Some(out_ty)) = op.output_types.first_mut()
+            && out_ty.shape == old_shape
+        {
+            out_ty.shape = new_shape.to_vec();
         }
 
         // Track this op's output for further downstream propagation.

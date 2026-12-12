@@ -58,13 +58,13 @@ pub fn build_program(provider: &dyn WeightProvider) -> Result<ConversionResult, 
         .unwrap_or(0) as usize;
     let first_shared_idx = config.num_hidden_layers.saturating_sub(num_kv_shared);
     let mut kv_anchor: Vec<Option<usize>> = vec![None; config.num_hidden_layers];
-    if num_kv_shared > 0 {
-        if let Some(ref lts) = layer_types {
-            let prev = &lts[..first_shared_idx];
-            for layer_idx in first_shared_idx..config.num_hidden_layers {
-                let lt = &lts[layer_idx];
-                kv_anchor[layer_idx] = prev.iter().rposition(|t| t == lt);
-            }
+    if num_kv_shared > 0
+        && let Some(ref lts) = layer_types
+    {
+        let prev = &lts[..first_shared_idx];
+        for layer_idx in first_shared_idx..config.num_hidden_layers {
+            let lt = &lts[layer_idx];
+            kv_anchor[layer_idx] = prev.iter().rposition(|t| t == lt);
         }
     }
 
