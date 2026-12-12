@@ -113,10 +113,10 @@ impl PowerSampler {
 
                 if line.contains("</plist>") {
                     in_plist = false;
-                    if let Some(sample) = parse_power_plist(&current_plist) {
-                        if tx.send(sample).is_err() {
-                            break;
-                        }
+                    if let Some(sample) = parse_power_plist(&current_plist)
+                        && tx.send(sample).is_err()
+                    {
+                        break;
                     }
                     current_plist.clear();
                 }

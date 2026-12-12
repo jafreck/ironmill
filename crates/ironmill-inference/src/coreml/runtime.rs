@@ -60,7 +60,9 @@ impl RuntimeModel for CoremlRuntimeModel {
             let data_f32: Vec<f32> = match t.dtype {
                 ElementType::Float32 => t
                     .data
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect(),
                 other => {

@@ -893,7 +893,9 @@ impl MetalInference {
 
         let logits: Logits = Logits::new(
             logits_fp16
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|chunk| {
                     let bits = u16::from_le_bytes([chunk[0], chunk[1]]);
                     f16::from_bits(bits).to_f32()
@@ -1687,7 +1689,9 @@ impl GpuCalibrationEngine for MetalInference {
                 &mut |layer, name, data, _n_features| {
                     if name == "ffn_norm" && layer < num_layers {
                         let f16_vals: Vec<f32> = data
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .map(|c| half::f16::from_le_bytes([c[0], c[1]]).to_f32())
                             .collect();
                         for ch in 0..h {
@@ -1706,7 +1710,9 @@ impl GpuCalibrationEngine for MetalInference {
             self.prefill_calibration(calibration_tokens, &mut |layer, name, data, _n_features| {
                 if name == "ffn_norm" && layer < num_layers {
                     let f16_vals: Vec<f32> = data
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|c| half::f16::from_le_bytes([c[0], c[1]]).to_f32())
                         .collect();
                     for ch in 0..h {

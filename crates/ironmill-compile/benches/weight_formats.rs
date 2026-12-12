@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use mil_rs::{PassPipeline, read_gguf, read_safetensors, weights_to_program};
+use ironmill_compile::{GgufProvider, SafeTensorsProvider, weights_to_program};
+use mil_rs::PassPipeline;
 
 fn fixture_path(name: &str) -> PathBuf {
     let manifest = env!("CARGO_MANIFEST_DIR");
@@ -56,11 +57,11 @@ fn bench_safetensors(c: &mut Criterion) {
 
     group.bench_function("load", |b| {
         b.iter(|| {
-            read_safetensors(&model_dir).expect("load safetensors");
+            SafeTensorsProvider::load(&model_dir).expect("load safetensors");
         });
     });
 
-    let provider = read_safetensors(&model_dir).expect("load");
+    let provider = SafeTensorsProvider::load(&model_dir).expect("load");
 
     group.bench_function("to_program", |b| {
         b.iter(|| {
@@ -101,11 +102,11 @@ fn bench_gguf(c: &mut Criterion) {
 
     group.bench_function("load", |b| {
         b.iter(|| {
-            read_gguf(&gguf_path).expect("load gguf");
+            GgufProvider::load(&gguf_path).expect("load gguf");
         });
     });
 
-    let provider = read_gguf(&gguf_path).expect("load");
+    let provider = GgufProvider::load(&gguf_path).expect("load");
 
     group.bench_function("to_program", |b| {
         b.iter(|| {

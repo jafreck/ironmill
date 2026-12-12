@@ -33,7 +33,7 @@ impl ChannelMagnitudes {
     /// The update uses a numerically-stable running mean.
     pub fn update(&mut self, activation: &[f16], n_features: usize) {
         assert!(
-            !activation.is_empty() && activation.len() % n_features == 0,
+            !activation.is_empty() && activation.len().is_multiple_of(n_features),
             "activation length {} is not a multiple of n_features {}",
             activation.len(),
             n_features,
@@ -164,10 +164,10 @@ impl AwqActivationStore {
             } else {
                 format!("layer_{}_{}_norm", layer_idx, group)
             };
-            if let Some(snapshots) = self.activations.get(&store_key) {
-                if let Some(first) = snapshots.first() {
-                    result.insert(name.clone(), first.clone());
-                }
+            if let Some(snapshots) = self.activations.get(&store_key)
+                && let Some(first) = snapshots.first()
+            {
+                result.insert(name.clone(), first.clone());
             }
         }
         result

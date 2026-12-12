@@ -212,10 +212,10 @@ fn extract_component(
     }
 
     // Set output to the last op's output
-    if let Some(last_op) = new_func.body.operations.last() {
-        if let Some(out) = last_op.outputs.first() {
-            new_func.body.outputs.push(out.clone());
-        }
+    if let Some(last_op) = new_func.body.operations.last()
+        && let Some(out) = last_op.outputs.first()
+    {
+        new_func.body.outputs.push(out.clone());
     }
 
     let mut new_program = Program::new("1");

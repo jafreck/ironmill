@@ -234,45 +234,45 @@ impl<E: InferenceEngine> SpeculativeStreaming<E> {
         }
 
         // --- Phase 2: generate new speculative tokens from MSA heads ---
-        if let Some(ref msa_layers) = self.msa_weights {
-            if let Some(first_layer) = msa_layers.first() {
-                // Use the primary logits as a proxy for the hidden state.
-                // (In a real implementation the engine would expose hidden
-                // states; here we use primary logits for testability.)
-                let hidden = primary_logits;
+        if let Some(ref msa_layers) = self.msa_weights
+            && let Some(first_layer) = msa_layers.first()
+        {
+            // Use the primary logits as a proxy for the hidden state.
+            // (In a real implementation the engine would expose hidden
+            // states; here we use primary logits for testability.)
+            let hidden = primary_logits;
 
-                let num_streams = first_layer.num_streams().min(self.config.num_streams);
+            let num_streams = first_layer.num_streams().min(self.config.num_streams);
 
-                let mut new_speculative = Vec::with_capacity(num_streams);
-                for s in 0..num_streams {
-                    // Average across layers for robustness.
-                    let mut combined = vec![0.0f32; first_layer.vocab_size];
-                    let num_layers = msa_layers.len();
-                    for layer in msa_layers {
-                        if s < layer.num_streams() {
-                            let proj = layer.project(s, hidden);
-                            for (c, p) in combined.iter_mut().zip(proj.iter()) {
-                                *c += p;
-                            }
+            let mut new_speculative = Vec::with_capacity(num_streams);
+            for s in 0..num_streams {
+                // Average across layers for robustness.
+                let mut combined = vec![0.0f32; first_layer.vocab_size];
+                let num_layers = msa_layers.len();
+                for layer in msa_layers {
+                    if s < layer.num_streams() {
+                        let proj = layer.project(s, hidden);
+                        for (c, p) in combined.iter_mut().zip(proj.iter()) {
+                            *c += p;
                         }
                     }
-                    if num_layers > 1 {
-                        let scale = 1.0 / num_layers as f32;
-                        for c in &mut combined {
-                            *c *= scale;
-                        }
+                }
+                if num_layers > 1 {
+                    let scale = 1.0 / num_layers as f32;
+                    for c in &mut combined {
+                        *c *= scale;
                     }
-
-                    let confidence = softmax_max(&combined);
-                    let spec_token = match argmax(&combined) {
-                        Some(t) => t,
-                        None => break,
-                    };
-                    new_speculative.push((spec_token, confidence));
                 }
 
-                self.pending_speculative = new_speculative;
+                let confidence = softmax_max(&combined);
+                let spec_token = match argmax(&combined) {
+                    Some(t) => t,
+                    None => break,
+                };
+                new_speculative.push((spec_token, confidence));
             }
+
+            self.pending_speculative = new_speculative;
         }
 
         Ok(accepted)

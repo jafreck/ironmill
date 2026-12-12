@@ -164,20 +164,20 @@ fn adjust_param<F>(
 where
     F: FnOnce(&mut Vec<f32>) -> Vec<f32>,
 {
-    if let Some(Value::Tensor { data, shape, dtype }) = inputs.get(key).cloned() {
-        if dtype == ScalarType::Float32 {
-            let mut floats = tensor_as_f32_slice(data.as_bytes().expect("tensor not materialized"));
-            let result = f(&mut floats);
-            inputs.insert(
-                key.to_string(),
-                Value::Tensor {
-                    data: TensorData::Inline(f32_slice_to_bytes(&floats)),
-                    shape,
-                    dtype,
-                },
-            );
-            return Some(result);
-        }
+    if let Some(Value::Tensor { data, shape, dtype }) = inputs.get(key).cloned()
+        && dtype == ScalarType::Float32
+    {
+        let mut floats = tensor_as_f32_slice(data.as_bytes().expect("tensor not materialized"));
+        let result = f(&mut floats);
+        inputs.insert(
+            key.to_string(),
+            Value::Tensor {
+                data: TensorData::Inline(f32_slice_to_bytes(&floats)),
+                shape,
+                dtype,
+            },
+        );
+        return Some(result);
     }
     None
 }

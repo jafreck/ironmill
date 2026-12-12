@@ -46,7 +46,7 @@ pub fn dequant_quip_sharp(
     let cols = *original_shape
         .last()
         .ok_or_else(|| anyhow::anyhow!("shape must be non-empty"))?;
-    let rows = if cols == 0 { 0 } else { total_elements / cols };
+    let rows = total_elements.checked_div(cols).unwrap_or(0);
 
     // QuIP# operates on padded (power-of-2) columns.
     let padded_cols = cols.next_power_of_two();
@@ -118,7 +118,7 @@ pub fn dequant_lut_to_dense(
     let cols = *original_shape
         .last()
         .ok_or_else(|| anyhow::anyhow!("shape must be non-empty"))?;
-    let rows = if cols == 0 { 0 } else { total_elements / cols };
+    let rows = total_elements.checked_div(cols).unwrap_or(0);
 
     // Only use padded dimensions when Hadamard rotation was applied
     // (rotation requires power-of-2 cols). Per-row quantization without

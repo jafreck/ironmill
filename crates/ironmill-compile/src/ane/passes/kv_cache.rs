@@ -232,7 +232,7 @@ fn insert_cache_ops(block: &mut Block, cache_inputs: &[CacheInput], max_seq_leng
     }
 
     // Insert ops in reverse index order to keep indices stable.
-    new_ops.sort_by(|a, b| b.0.cmp(&a.0));
+    new_ops.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (pos, op) in new_ops {
         let clamped = pos.min(block.operations.len());
         block.operations.insert(clamped, op);
@@ -350,10 +350,10 @@ fn propagate_gqa_cache_layout(block: &mut Block) {
             let produces_gqa_input = op.outputs.iter().any(|out| expanded.contains(out));
             if produces_gqa_input {
                 for v in op.inputs.values() {
-                    if let Value::Reference(r) = v {
-                        if expanded.insert(r.clone()) {
-                            added = true;
-                        }
+                    if let Value::Reference(r) = v
+                        && expanded.insert(r.clone())
+                    {
+                        added = true;
                     }
                 }
             }

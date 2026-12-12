@@ -306,17 +306,17 @@ pub(crate) fn encode_kv_cache_and_attention(
             // the global codebooks are used as a fallback — this is expected
             // for layers that share the default head_dim.
             let dim_cb = tq.codebooks_for_layer(layer_idx);
-            if dim_cb.is_none() && !tq.config.layer_configs.is_empty() {
-                if let Some(lc) = tq.config.layer_configs.get(layer_idx) {
-                    if lc.head_dim != tq.config.head_dim {
-                        tracing::warn!(
-                            layer = layer_idx,
-                            layer_head_dim = lc.head_dim,
-                            global_head_dim = tq.config.head_dim,
-                            "no per-layer codebooks found; falling back to global codebooks. Attention quality may be degraded"
-                        );
-                    }
-                }
+            if dim_cb.is_none()
+                && !tq.config.layer_configs.is_empty()
+                && let Some(lc) = tq.config.layer_configs.get(layer_idx)
+                && lc.head_dim != tq.config.head_dim
+            {
+                tracing::warn!(
+                    layer = layer_idx,
+                    layer_head_dim = lc.head_dim,
+                    global_head_dim = tq.config.head_dim,
+                    "no per-layer codebooks found; falling back to global codebooks. Attention quality may be degraded"
+                );
             }
             let rotation_signs = dim_cb
                 .map(|dc| &dc.rotation_signs)
@@ -625,51 +625,56 @@ pub(crate) fn encode_end_of_layer_residual(
 ) -> Result<bool, InferenceError> {
     if let Some(norm_weight) = next_input_norm {
         // Try fused residual+norm+projection for decode path
-        if token_count == 1 {
-            if let Some((proj_weight, proj_output, out_features)) = next_first_proj {
-                // Dense weights with packed buffer: fuse with dense matvec
-                if let Some(packed) = proj_weight.packed_buf() {
-                    ops::encode_fused_residual_norm_matvec(
-                        enc,
-                        &pipelines.fused.residual_norm_matvec,
-                        &ops::FusedResidualNormMatvecParams {
-                            a: &bufs.residual,
-                            b: &bufs.ffn_down,
-                            norm_weight,
-                            residual_output: &bufs.hidden_state,
-                            w_packed: packed,
-                            y: proj_output,
-                            normed_output: &bufs.norm_out,
-                            k: h as u32,
-                            n: out_features as u32,
-                            eps,
-                        },
-                    );
-                    return Ok(true); // fused: caller should skip first projection
-                }
-                // Affine INT4: fuse with affine matvec
-                if let WeightBuffer::AffineQuantized(aq) = proj_weight {
-                    if aq.bit_width == 4 {
-                        ops::encode_fused_residual_norm_affine_matvec_int4(
-                            enc,
-                            pipelines.fused.residual_norm_affine_matvec_int4.get(aq.group_size)
-                                .expect("unsupported group_size for fused_residual_norm_affine_matvec_int4"),
-                            &ops::FusedResidualNormAffineInt4Params {
-                                a: &bufs.residual,
-                                b: &bufs.ffn_down,
-                                norm_weight,
-                                residual_output: &bufs.hidden_state,
-                                weight: aq,
-                                output: proj_output,
-                                normed_output: &bufs.norm_out,
-                                n: out_features as u32,
-                                k: h as u32,
-                                eps,
-                            },
-                        );
-                        return Ok(true); // fused: caller should skip first projection
-                    }
-                }
+        if token_count == 1
+            && let Some((proj_weight, proj_output, out_features)) = next_first_proj
+        {
+            // Dense weights with packed buffer: fuse with dense matvec
+            if let Some(packed) = proj_weight.packed_buf() {
+                ops::encode_fused_residual_norm_matvec(
+                    enc,
+                    &pipelines.fused.residual_norm_matvec,
+                    &ops::FusedResidualNormMatvecParams {
+                        a: &bufs.residual,
+                        b: &bufs.ffn_down,
+                        norm_weight,
+                        residual_output: &bufs.hidden_state,
+                        w_packed: packed,
+                        y: proj_output,
+                        normed_output: &bufs.norm_out,
+                        k: h as u32,
+                        n: out_features as u32,
+                        eps,
+                    },
+                );
+                return Ok(true); // fused: caller should skip first projection
+            }
+            // Affine INT4: fuse with affine matvec
+            if let WeightBuffer::AffineQuantized(aq) = proj_weight
+                && aq.bit_width == 4
+            {
+                ops::encode_fused_residual_norm_affine_matvec_int4(
+                    enc,
+                    pipelines
+                        .fused
+                        .residual_norm_affine_matvec_int4
+                        .get(aq.group_size)
+                        .expect(
+                            "unsupported group_size for fused_residual_norm_affine_matvec_int4",
+                        ),
+                    &ops::FusedResidualNormAffineInt4Params {
+                        a: &bufs.residual,
+                        b: &bufs.ffn_down,
+                        norm_weight,
+                        residual_output: &bufs.hidden_state,
+                        weight: aq,
+                        output: proj_output,
+                        normed_output: &bufs.norm_out,
+                        n: out_features as u32,
+                        k: h as u32,
+                        eps,
+                    },
+                );
+                return Ok(true); // fused: caller should skip first projection
             }
         }
 

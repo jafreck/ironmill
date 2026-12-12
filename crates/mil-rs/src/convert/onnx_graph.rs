@@ -448,9 +448,11 @@ fn narrow_int64(data: Vec<u8>, dtype: ScalarType) -> (Vec<u8>, ScalarType) {
         return (data, dtype);
     }
     let narrowed = data
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .flat_map(|c| {
-            let v = i64::from_le_bytes(c.try_into().unwrap());
+            let v = i64::from_le_bytes(*c);
             (v as i32).to_le_bytes()
         })
         .collect();
@@ -503,10 +505,10 @@ fn stamp_output_types(op: &mut Operation, type_map: &HashMap<String, TensorType>
     // Ensure output_types vec is the right length.
     op.output_types.resize(op.outputs.len(), None);
     for (i, name) in op.outputs.iter().enumerate() {
-        if op.output_types[i].is_none() {
-            if let Some(tt) = type_map.get(name) {
-                op.output_types[i] = Some(tt.clone());
-            }
+        if op.output_types[i].is_none()
+            && let Some(tt) = type_map.get(name)
+        {
+            op.output_types[i] = Some(tt.clone());
         }
     }
 }
@@ -548,14 +550,18 @@ fn propagate_output_types(func_inputs: &[(String, TensorType)], block: &mut Bloc
                     };
                     if *dtype == ScalarType::Int32 && data.byte_len() % 4 == 0 {
                         let dims: Vec<usize> = bytes
-                            .chunks_exact(4)
-                            .map(|c| i32::from_le_bytes(c.try_into().unwrap()) as i64 as usize)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|c| i32::from_le_bytes(*c) as i64 as usize)
                             .collect();
                         const_values.insert(name.clone(), dims);
                     } else if *dtype == ScalarType::Int64 && data.byte_len() % 8 == 0 {
                         let dims: Vec<usize> = bytes
-                            .chunks_exact(8)
-                            .map(|c| i64::from_le_bytes(c.try_into().unwrap()) as usize)
+                            .as_chunks::<8>()
+                            .0
+                            .iter()
+                            .map(|c| i64::from_le_bytes(*c) as usize)
                             .collect();
                         const_values.insert(name.clone(), dims);
                     }
@@ -573,32 +579,29 @@ fn propagate_output_types(func_inputs: &[(String, TensorType)], block: &mut Bloc
                 .get("global_pool")
                 .is_some_and(|v| matches!(v, Value::Bool(true)))
             && !op.inputs.contains_key("kernel_sizes")
+            && let Some(Value::Reference(n)) = op.inputs.get("x")
+            && let Some(in_tt) = type_map.get(n)
+            && in_tt.shape.len() == 4
         {
-            if let Some(Value::Reference(n)) = op.inputs.get("x") {
-                if let Some(in_tt) = type_map.get(n) {
-                    if in_tt.shape.len() == 4 {
-                        let h = in_tt.shape[2].unwrap_or(1);
-                        let w = in_tt.shape[3].unwrap_or(1);
-                        let to_i32_tensor = |vals: &[i32]| -> Value {
-                            let data: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
-                            Value::Tensor {
-                                data: TensorData::Inline(data),
-                                shape: vec![vals.len()],
-                                dtype: ScalarType::Int32,
-                            }
-                        };
-                        op.inputs
-                            .insert("kernel_sizes".into(), to_i32_tensor(&[h as i32, w as i32]));
-                        op.inputs.insert("strides".into(), to_i32_tensor(&[1, 1]));
-                        op.inputs
-                            .insert("pad_type".into(), Value::String("valid".into()));
-                        op.inputs.insert("pad".into(), to_i32_tensor(&[0, 0, 0, 0]));
-                        op.inputs
-                            .insert("exclude_padding_from_average".into(), Value::Bool(true));
-                        op.inputs.insert("ceil_mode".into(), Value::Bool(false));
-                    }
+            let h = in_tt.shape[2].unwrap_or(1);
+            let w = in_tt.shape[3].unwrap_or(1);
+            let to_i32_tensor = |vals: &[i32]| -> Value {
+                let data: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
+                Value::Tensor {
+                    data: TensorData::Inline(data),
+                    shape: vec![vals.len()],
+                    dtype: ScalarType::Int32,
                 }
-            }
+            };
+            op.inputs
+                .insert("kernel_sizes".into(), to_i32_tensor(&[h as i32, w as i32]));
+            op.inputs.insert("strides".into(), to_i32_tensor(&[1, 1]));
+            op.inputs
+                .insert("pad_type".into(), Value::String("valid".into()));
+            op.inputs.insert("pad".into(), to_i32_tensor(&[0, 0, 0, 0]));
+            op.inputs
+                .insert("exclude_padding_from_average".into(), Value::Bool(true));
+            op.inputs.insert("ceil_mode".into(), Value::Bool(false));
         }
 
         // For reshape ops, resolve the shape input to concrete values.
@@ -680,7 +683,7 @@ fn propagate_output_types(func_inputs: &[(String, TensorType)], block: &mut Bloc
                         }
                     }
                     if let Some(idx) = infer_idx {
-                        out[idx] = if known > 0 { in_numel / known } else { 1 };
+                        out[idx] = in_numel.checked_div(known).unwrap_or(1);
                     }
                     Some(out.iter().map(|&v| v as i32).collect())
                 })
@@ -783,11 +786,7 @@ fn infer_reshape_output(
             }
 
             if let Some(idx) = infer_idx {
-                out[idx] = if known_product > 0 {
-                    in_numel / known_product
-                } else {
-                    1
-                };
+                out[idx] = in_numel.checked_div(known_product).unwrap_or(1);
             }
 
             if !out.is_empty() {
@@ -973,11 +972,11 @@ fn load_external_tensor_data(
 
     use std::io::{Read, Seek, SeekFrom};
     let mut reader = std::io::BufReader::new(file);
-    if offset > 0 {
-        if let Err(e) = reader.seek(SeekFrom::Start(offset)) {
-            tracing::warn!("failed to seek in external data file: {e}");
-            return Vec::new();
-        }
+    if offset > 0
+        && let Err(e) = reader.seek(SeekFrom::Start(offset))
+    {
+        tracing::warn!("failed to seek in external data file: {e}");
+        return Vec::new();
     }
 
     if let Some(len) = length {
@@ -1373,11 +1372,11 @@ fn topological_sort(nodes: &[crate::proto::onnx::NodeProto]) -> Vec<usize> {
 
     for (i, node) in nodes.iter().enumerate() {
         for inp in &node.input {
-            if let Some(&prod) = producer.get(inp.as_str()) {
-                if prod != i {
-                    dependents[prod].push(i);
-                    in_degree[i] += 1;
-                }
+            if let Some(&prod) = producer.get(inp.as_str())
+                && prod != i
+            {
+                dependents[prod].push(i);
+                in_degree[i] += 1;
             }
         }
     }

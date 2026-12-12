@@ -63,10 +63,10 @@ impl ProgramCache {
         };
 
         // Discover existing cached programs on disk
-        if let Some(dir) = cache.disk_dir.clone() {
-            if dir.exists() {
-                cache.discover_disk_entries(&dir);
-            }
+        if let Some(dir) = cache.disk_dir.clone()
+            && dir.exists()
+        {
+            cache.discover_disk_entries(&dir);
         }
 
         cache
@@ -78,11 +78,11 @@ impl ProgramCache {
         let &idx = self.index.get(key)?;
 
         // Verify disk path still exists; if not, remove the entry
-        if let Some(ref path) = self.entries[idx].disk_path {
-            if !path.exists() {
-                self.remove_at(idx);
-                return None;
-            }
+        if let Some(ref path) = self.entries[idx].disk_path
+            && !path.exists()
+        {
+            self.remove_at(idx);
+            return None;
         }
 
         // Move to end (most recently used)
@@ -194,7 +194,7 @@ impl ProgramCache {
         }
         let entry = self.entries.remove(idx);
         // All entries after `idx` shifted left by 1
-        for (_, i) in self.index.iter_mut() {
+        for i in self.index.values_mut() {
             if *i > idx {
                 *i -= 1;
             }
@@ -208,7 +208,7 @@ impl ProgramCache {
     fn remove_at(&mut self, idx: usize) {
         let entry = self.entries.remove(idx);
         self.index.remove(&entry.key);
-        for (_, i) in self.index.iter_mut() {
+        for i in self.index.values_mut() {
             if *i > idx {
                 *i -= 1;
             }

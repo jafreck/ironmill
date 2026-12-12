@@ -137,9 +137,11 @@ fn get_perm(op: &Operation) -> Option<Vec<usize>> {
         } => Some({
             let data = data.as_bytes().expect("tensor not materialized");
             let vals: Option<Vec<usize>> = data
-                .chunks_exact(4)
-                .map(|c: &[u8]| {
-                    let v = i32::from_le_bytes(c.try_into().unwrap());
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| {
+                    let v = i32::from_le_bytes(*c);
                     if v >= 0 { Some(v as usize) } else { None }
                 })
                 .collect();

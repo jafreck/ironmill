@@ -231,13 +231,13 @@ impl ClaConfig {
             }
         }
         // All indices must be valid layer indices.
-        if let Some(&last) = self.anchor_layers.last() {
-            if last >= num_layers {
-                return Err(crate::engine::InferenceError::runtime(format!(
-                    "anchor layer index {} >= num_layers {}",
-                    last, num_layers
-                )));
-            }
+        if let Some(&last) = self.anchor_layers.last()
+            && last >= num_layers
+        {
+            return Err(crate::engine::InferenceError::runtime(format!(
+                "anchor layer index {} >= num_layers {}",
+                last, num_layers
+            )));
         }
         // Layer 0 must be an anchor (first layer has no preceding anchor).
         if self.anchor_layers[0] != 0 {
@@ -379,12 +379,12 @@ impl MetalConfig {
                 self.n_bits
             )));
         }
-        if let Some(ref sw) = self.sliding_window {
-            if sw.window_size == 0 {
-                return Err(crate::engine::InferenceError::runtime(
-                    "sliding_window.window_size must be > 0",
-                ));
-            }
+        if let Some(ref sw) = self.sliding_window
+            && sw.window_size == 0
+        {
+            return Err(crate::engine::InferenceError::runtime(
+                "sliding_window.window_size must be > 0",
+            ));
         }
         Ok(())
     }
@@ -393,20 +393,20 @@ impl MetalConfig {
     /// sliding window attention. SWA layers use `window_size` as their
     /// buffer stride; full-attention layers use the global `max_seq_len`.
     pub fn effective_max_seq_len(&self, layer: usize) -> usize {
-        if let Some(ref sw) = self.sliding_window {
-            if layer < sw.max_window_layers {
-                return sw.window_size;
-            }
+        if let Some(ref sw) = self.sliding_window
+            && layer < sw.max_window_layers
+        {
+            return sw.window_size;
         }
         self.max_seq_len
     }
 
     /// Returns the sliding window size for a layer, or 0 for full attention.
     pub fn layer_window_size(&self, layer: usize) -> usize {
-        if let Some(ref sw) = self.sliding_window {
-            if layer < sw.max_window_layers {
-                return sw.window_size;
-            }
+        if let Some(ref sw) = self.sliding_window
+            && layer < sw.max_window_layers
+        {
+            return sw.window_size;
         }
         0
     }

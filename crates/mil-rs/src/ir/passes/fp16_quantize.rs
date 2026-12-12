@@ -133,7 +133,7 @@ fn quantize_value(value: &mut Value) -> Result<()> {
 /// Reads the input as little-endian `f32` values, converts each to `f16`
 /// via [`f16::from_f32`], and returns the resulting bytes.
 fn fp32_to_fp16_bytes(data: &[u8]) -> Result<Vec<u8>> {
-    if data.len() % 4 != 0 {
+    if !data.len().is_multiple_of(4) {
         return Err(MilError::Validation(format!(
             "FP32 tensor data length must be a multiple of 4, got {}",
             data.len()
@@ -141,7 +141,7 @@ fn fp32_to_fp16_bytes(data: &[u8]) -> Result<Vec<u8>> {
     }
 
     let mut out = Vec::with_capacity(data.len() / 2);
-    for chunk in data.chunks_exact(4) {
+    for chunk in data.as_chunks::<4>().0 {
         let f = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let h = f16::from_f32(f);
         out.extend_from_slice(&h.to_le_bytes());

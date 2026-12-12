@@ -77,7 +77,7 @@ fn random_uuid() -> String {
     // Simple xorshift-based PRNG seeded from the combined value.
     let mut state = seed | 1;
     let mut bytes = [0u8; 16];
-    for chunk in bytes.chunks_exact_mut(8) {
+    for chunk in bytes.as_chunks_mut::<8>().0 {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;

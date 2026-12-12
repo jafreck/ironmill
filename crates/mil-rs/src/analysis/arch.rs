@@ -134,13 +134,12 @@ fn detect_attention_params(ops: &[Operation]) -> Option<(usize, usize, usize)> {
     // Build a weight shape map from const ops (ONNX initializers become const ops).
     let mut const_shapes: HashMap<String, Vec<usize>> = HashMap::new();
     for op in ops {
-        if op.op_type == "const" {
-            if let Some(Value::Tensor { shape, .. }) =
+        if op.op_type == "const"
+            && let Some(Value::Tensor { shape, .. }) =
                 op.inputs.get("val").or_else(|| op.attributes.get("val"))
-            {
-                for out_name in &op.outputs {
-                    const_shapes.insert(out_name.clone(), shape.clone());
-                }
+        {
+            for out_name in &op.outputs {
+                const_shapes.insert(out_name.clone(), shape.clone());
             }
         }
     }
@@ -149,28 +148,27 @@ fn detect_attention_params(ops: &[Operation]) -> Option<(usize, usize, usize)> {
         let name_lower = op.name.to_ascii_lowercase();
 
         // Detect from reshape ops in the GQA lowered pattern.
-        if op.op_type == "reshape" {
-            if let Some(Value::List(dims)) = op.inputs.get("shape") {
-                let int_dims: Vec<i64> = dims
-                    .iter()
-                    .filter_map(|v| match v {
-                        Value::Int(i) => Some(*i),
-                        _ => None,
-                    })
-                    .collect();
+        if op.op_type == "reshape"
+            && let Some(Value::List(dims)) = op.inputs.get("shape")
+        {
+            let int_dims: Vec<i64> = dims
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Int(i) => Some(*i),
+                    _ => None,
+                })
+                .collect();
 
-                // GQA reshape pattern: [0, 0, num_heads, -1]
-                if int_dims.len() == 4 && int_dims[0] == 0 && int_dims[1] == 0 && int_dims[3] == -1
-                {
-                    let heads = int_dims[2] as usize;
-                    if heads > 0 {
-                        if name_lower.contains("_q_reshape") {
-                            num_heads = Some(heads);
-                        } else if name_lower.contains("_k_reshape")
-                            || name_lower.contains("_kv_reshape")
-                        {
-                            num_kv_heads = Some(heads);
-                        }
+            // GQA reshape pattern: [0, 0, num_heads, -1]
+            if int_dims.len() == 4 && int_dims[0] == 0 && int_dims[1] == 0 && int_dims[3] == -1 {
+                let heads = int_dims[2] as usize;
+                if heads > 0 {
+                    if name_lower.contains("_q_reshape") {
+                        num_heads = Some(heads);
+                    } else if name_lower.contains("_k_reshape")
+                        || name_lower.contains("_kv_reshape")
+                    {
+                        num_kv_heads = Some(heads);
                     }
                 }
             }
@@ -195,34 +193,36 @@ fn detect_attention_params(ops: &[Operation]) -> Option<(usize, usize, usize)> {
                     _ => None,
                 });
 
-            if let Some(shape) = weight_shape {
-                if shape.len() >= 2 {
-                    // For linear: weight is [out_features, in_features] → shape[0].
-                    // For matmul: y is [in_features, out_features] → shape[1].
-                    // Respect transpose_y: if true, y is [out_features, in_features].
-                    let out_features = if op.op_type == "matmul" {
-                        let transpose_y = op
-                            .attributes
-                            .get("transpose_y")
-                            .or_else(|| op.inputs.get("transpose_y"))
-                            .and_then(|v| match v {
-                                Value::Bool(b) => Some(*b),
-                                _ => None,
-                            })
-                            .unwrap_or(false);
-                        if transpose_y {
-                            shape[0]
-                        } else {
-                            shape[shape.len() - 1]
-                        }
-                    } else {
+            if let Some(shape) = weight_shape
+                && shape.len() >= 2
+            {
+                // For linear: weight is [out_features, in_features] → shape[0].
+                // For matmul: y is [in_features, out_features] → shape[1].
+                // Respect transpose_y: if true, y is [out_features, in_features].
+                let out_features = if op.op_type == "matmul" {
+                    let transpose_y = op
+                        .attributes
+                        .get("transpose_y")
+                        .or_else(|| op.inputs.get("transpose_y"))
+                        .and_then(|v| match v {
+                            Value::Bool(b) => Some(*b),
+                            _ => None,
+                        })
+                        .unwrap_or(false);
+                    if transpose_y {
                         shape[0]
-                    };
-                    if let Some(nh) = num_heads {
-                        if nh > 0 && out_features > 0 && out_features % nh == 0 {
-                            head_dim = Some(out_features / nh);
-                        }
+                    } else {
+                        shape[shape.len() - 1]
                     }
+                } else {
+                    shape[0]
+                };
+                if let Some(nh) = num_heads
+                    && nh > 0
+                    && out_features > 0
+                    && out_features % nh == 0
+                {
+                    head_dim = Some(out_features / nh);
                 }
             }
         }
@@ -236,16 +236,16 @@ fn detect_attention_params(ops: &[Operation]) -> Option<(usize, usize, usize)> {
     // of the Q reshape op.
     if head_dim.is_none() {
         for op in ops {
-            if op.op_type == "reshape" && op.name.to_ascii_lowercase().contains("_q_reshape") {
-                if let Some(out_name) = op.outputs.first() {
-                    if let Some(shape) = shape_map.get(out_name) {
-                        // After reshape: [batch, seq, num_heads, head_dim]
-                        if shape.len() == 4 {
-                            if let Some(hd) = shape[3] {
-                                head_dim = Some(hd);
-                            }
-                        }
-                    }
+            if op.op_type == "reshape"
+                && op.name.to_ascii_lowercase().contains("_q_reshape")
+                && let Some(out_name) = op.outputs.first()
+                && let Some(shape) = shape_map.get(out_name)
+            {
+                // After reshape: [batch, seq, num_heads, head_dim]
+                if shape.len() == 4
+                    && let Some(hd) = shape[3]
+                {
+                    head_dim = Some(hd);
                 }
             }
         }
@@ -263,13 +263,12 @@ fn detect_vocab_size(ops: &[Operation]) -> Option<usize> {
     // Build const shape map for reference lookups.
     let mut const_shapes: HashMap<String, Vec<usize>> = HashMap::new();
     for op in ops {
-        if op.op_type == "const" {
-            if let Some(Value::Tensor { shape, .. }) =
+        if op.op_type == "const"
+            && let Some(Value::Tensor { shape, .. }) =
                 op.inputs.get("val").or_else(|| op.attributes.get("val"))
-            {
-                for out_name in &op.outputs {
-                    const_shapes.insert(out_name.clone(), shape.clone());
-                }
+        {
+            for out_name in &op.outputs {
+                const_shapes.insert(out_name.clone(), shape.clone());
             }
         }
     }
@@ -287,10 +286,10 @@ fn detect_vocab_size(ops: &[Operation]) -> Option<usize> {
                     Value::Reference(ref_name) => const_shapes.get(ref_name).cloned(),
                     _ => None,
                 });
-            if let Some(shape) = weight_shape {
-                if !shape.is_empty() {
-                    return Some(shape[0]);
-                }
+            if let Some(shape) = weight_shape
+                && !shape.is_empty()
+            {
+                return Some(shape[0]);
             }
         }
     }

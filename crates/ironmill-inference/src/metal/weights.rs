@@ -592,7 +592,7 @@ pub(crate) fn create_dense_f16_buffer_sized(
     let buf = device
         .create_buffer(n_elements * 2, StorageMode::Shared)
         .map_err(MetalError::Metal)?;
-    let packed = if n % 8 == 0 && k % 8 == 0 {
+    let packed = if n.is_multiple_of(8) && k.is_multiple_of(8) {
         Some(
             device
                 .create_buffer(n_elements * 2, StorageMode::Shared)
@@ -652,11 +652,11 @@ pub(crate) fn update_dense_f16_data(
         .map_err(MetalError::Metal)?;
 
     // Update packed blocked buffer if present.
-    if let Some(pb) = packed_buf {
-        if let Some(packed_bytes) = pack_bytes_blocked(&f16_bytes, n, k) {
-            pb.write_bytes(&packed_bytes, 0)
-                .map_err(MetalError::Metal)?;
-        }
+    if let Some(pb) = packed_buf
+        && let Some(packed_bytes) = pack_bytes_blocked(&f16_bytes, n, k)
+    {
+        pb.write_bytes(&packed_bytes, 0)
+            .map_err(MetalError::Metal)?;
     }
     Ok(())
 }
@@ -687,7 +687,9 @@ fn d2quant_round_trip_weight_buffer(wb: &mut WeightBuffer, bits: u8) {
             return;
         }
         let f32_weights: Vec<f32> = raw
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| half::f16::from_le_bytes([b[0], b[1]]).to_f32())
             .collect();
         let group_size = 128;
@@ -827,7 +829,7 @@ fn split_q_gate_weight(
 /// Returns `None` if N or K is not a multiple of 8.
 /// This operates entirely on CPU data — no GPU buffer roundtrip required.
 fn pack_bytes_blocked(src: &[u8], n: usize, k: usize) -> Option<Vec<u8>> {
-    if n % 8 != 0 || k % 8 != 0 {
+    if !n.is_multiple_of(8) || !k.is_multiple_of(8) {
         return None;
     }
 
@@ -927,20 +929,18 @@ fn load_weight_buffer(
     match &tensor.quant_info {
         QuantizationInfo::None => {
             let (n, k) = dense_shape(&tensor.shape);
-            if pack_for_matmul {
-                if let Some(packed_data) = pack_bytes_blocked(&tensor.data, n, k) {
-                    // Pack on CPU, upload once — no GPU→CPU readback.
-                    let packed_buf = device
-                        .create_buffer_with_data(&packed_data, StorageMode::Shared)
-                        .map_err(MetalError::Metal)?;
-                    let buf = device
-                        .create_buffer_with_data(&tensor.data, StorageMode::Shared)
-                        .map_err(MetalError::Metal)?;
-                    return Ok(WeightBuffer::Dense {
-                        buf: Some(buf),
-                        packed: Some(packed_buf),
-                    });
-                }
+            if pack_for_matmul && let Some(packed_data) = pack_bytes_blocked(&tensor.data, n, k) {
+                // Pack on CPU, upload once — no GPU→CPU readback.
+                let packed_buf = device
+                    .create_buffer_with_data(&packed_data, StorageMode::Shared)
+                    .map_err(MetalError::Metal)?;
+                let buf = device
+                    .create_buffer_with_data(&tensor.data, StorageMode::Shared)
+                    .map_err(MetalError::Metal)?;
+                return Ok(WeightBuffer::Dense {
+                    buf: Some(buf),
+                    packed: Some(packed_buf),
+                });
             }
             // Fallback: dimensions not packable, or not needed for matmul.
             let buf = device
@@ -988,16 +988,14 @@ fn load_weight_buffer(
                     )?
                 };
                 let (n, k) = dense_shape(original_shape);
-                if pack_for_matmul {
-                    if let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
-                        let packed_buf = device
-                            .create_buffer_with_data(&packed_data, StorageMode::Shared)
-                            .map_err(MetalError::Metal)?;
-                        return Ok(WeightBuffer::Dense {
-                            buf: None,
-                            packed: Some(packed_buf),
-                        });
-                    }
+                if pack_for_matmul && let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
+                    let packed_buf = device
+                        .create_buffer_with_data(&packed_data, StorageMode::Shared)
+                        .map_err(MetalError::Metal)?;
+                    return Ok(WeightBuffer::Dense {
+                        buf: None,
+                        packed: Some(packed_buf),
+                    });
                 }
                 // Gather/lookup or packing failed: always provide row-major buf.
                 let buf = device
@@ -1126,16 +1124,14 @@ fn load_weight_buffer(
                 *group_size,
             )?;
             let (n, k) = dense_shape(&tensor.shape);
-            if pack_for_matmul {
-                if let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
-                    let packed_buf = device
-                        .create_buffer_with_data(&packed_data, StorageMode::Shared)
-                        .map_err(MetalError::Metal)?;
-                    return Ok(WeightBuffer::Dense {
-                        buf: None,
-                        packed: Some(packed_buf),
-                    });
-                }
+            if pack_for_matmul && let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
+                let packed_buf = device
+                    .create_buffer_with_data(&packed_data, StorageMode::Shared)
+                    .map_err(MetalError::Metal)?;
+                return Ok(WeightBuffer::Dense {
+                    buf: None,
+                    packed: Some(packed_buf),
+                });
             }
             let buf = device
                 .create_buffer_with_data(&data, StorageMode::Shared)
@@ -1169,16 +1165,14 @@ fn load_weight_buffer(
                     *group_size,
                 )?;
                 let (n, k) = dense_shape(original_shape);
-                if pack_for_matmul {
-                    if let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
-                        let packed_buf = device
-                            .create_buffer_with_data(&packed_data, StorageMode::Shared)
-                            .map_err(MetalError::Metal)?;
-                        return Ok(WeightBuffer::Dense {
-                            buf: None,
-                            packed: Some(packed_buf),
-                        });
-                    }
+                if pack_for_matmul && let Some(packed_data) = pack_bytes_blocked(&data, n, k) {
+                    let packed_buf = device
+                        .create_buffer_with_data(&packed_data, StorageMode::Shared)
+                        .map_err(MetalError::Metal)?;
+                    return Ok(WeightBuffer::Dense {
+                        buf: None,
+                        packed: Some(packed_buf),
+                    });
                 }
                 let buf = device
                     .create_buffer_with_data(&data, StorageMode::Shared)

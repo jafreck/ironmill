@@ -249,17 +249,18 @@ impl Program {
     ) -> Result<(), MilError> {
         for op in &mut block.operations {
             for val in op.inputs.values_mut().chain(op.attributes.values_mut()) {
-                if let Value::Tensor { data, .. } = val {
-                    if data.is_inline() && data.byte_len() >= min_bytes {
-                        let key = format!("_spill_{counter}");
-                        *counter += 1;
-                        let path = dir.join(&key);
-                        let bytes = data.as_bytes().unwrap();
-                        std::fs::write(&path, bytes).map_err(MilError::Io)?;
-                        let byte_len = bytes.len();
-                        *data = TensorData::external(key.clone(), byte_len);
-                        index.insert(key, path);
-                    }
+                if let Value::Tensor { data, .. } = val
+                    && data.is_inline()
+                    && data.byte_len() >= min_bytes
+                {
+                    let key = format!("_spill_{counter}");
+                    *counter += 1;
+                    let path = dir.join(&key);
+                    let bytes = data.as_bytes().unwrap();
+                    std::fs::write(&path, bytes).map_err(MilError::Io)?;
+                    let byte_len = bytes.len();
+                    *data = TensorData::external(key.clone(), byte_len);
+                    index.insert(key, path);
                 }
             }
         }

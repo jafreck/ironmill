@@ -223,7 +223,7 @@ impl InferenceEngine for MetalInference {
 
         // Last chunk: use the opposite buffer parity, wait for completion,
         // and read back logits.
-        let last_alt = (n_chunks - 1) % 2 != 0;
+        let last_alt = !(n_chunks - 1).is_multiple_of(2);
         self.run_pipeline_inner(chunks[n_chunks - 1], false, last_alt, false)
     }
 
@@ -238,10 +238,10 @@ impl InferenceEngine for MetalInference {
         if let Some(mla_kv) = self.mla_kv_cache.as_mut() {
             mla_kv.reset();
         }
-        if let Some(gdn) = self.gdn_state.as_ref() {
-            if let Err(e) = gdn.reset() {
-                tracing::warn!("GDN state reset failed: {e}");
-            }
+        if let Some(gdn) = self.gdn_state.as_ref()
+            && let Err(e) = gdn.reset()
+        {
+            tracing::warn!("GDN state reset failed: {e}");
         }
     }
 

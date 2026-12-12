@@ -11,23 +11,29 @@ jobs:
     name: Check
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
+      - name: Install Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
       - name: Install protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Download test fixtures
         run: ./scripts/download-fixtures.sh
       - name: Build
-        run: cargo build --workspace
+        run: cargo build --workspace --locked
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+      - name: Test optional GPTQ and tokenizer dependencies
+        run: cargo test -p mil-rs -p ironmill-core --features mil-rs/gptq,ironmill-core/hf-tokenizer --locked
+      - name: Check Criterion benchmarks
+        run: cargo check --workspace --benches --locked
       - name: Clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: cargo clippy --workspace --locked -- -D warnings
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Doc check
-        run: cargo doc --workspace --no-deps
+        run: cargo doc --workspace --no-deps --locked

@@ -325,11 +325,11 @@ impl OpGraph {
         // Wire up edges from Value::Reference inputs.
         for (consumer_idx, op) in ops.iter().enumerate() {
             for val in op.inputs.values() {
-                if let Value::Reference(ref_name) = val {
-                    if let Some(&producer_idx) = output_to_idx.get(ref_name.as_str()) {
-                        forward[producer_idx].insert(consumer_idx);
-                        backward[consumer_idx].insert(producer_idx);
-                    }
+                if let Value::Reference(ref_name) = val
+                    && let Some(&producer_idx) = output_to_idx.get(ref_name.as_str())
+                {
+                    forward[producer_idx].insert(consumer_idx);
+                    backward[consumer_idx].insert(producer_idx);
                 }
             }
         }
@@ -433,12 +433,11 @@ fn find_projection_matmuls(ops: &[Operation], graph: &OpGraph) -> Vec<usize> {
     let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
     for &idx in &matmuls_with_const {
         for val in ops[idx].inputs.values() {
-            if let Value::Reference(ref_name) = val {
-                if let Some(&pred_idx) = output_to_idx.get(ref_name.as_str()) {
-                    if !is_const_op(&ops[pred_idx]) {
-                        groups.entry(ref_name.clone()).or_default().push(idx);
-                    }
-                }
+            if let Value::Reference(ref_name) = val
+                && let Some(&pred_idx) = output_to_idx.get(ref_name.as_str())
+                && !is_const_op(&ops[pred_idx])
+            {
+                groups.entry(ref_name.clone()).or_default().push(idx);
             }
         }
     }
@@ -897,10 +896,10 @@ fn build_sub_program(
     if !renames.is_empty() {
         for op in &mut func.body.operations {
             for val in op.inputs.values_mut() {
-                if let Value::Reference(r) = val {
-                    if let Some(new_name) = renames.get(r.as_str()) {
-                        *r = new_name.clone();
-                    }
+                if let Value::Reference(r) = val
+                    && let Some(new_name) = renames.get(r.as_str())
+                {
+                    *r = new_name.clone();
                 }
             }
         }

@@ -13,10 +13,12 @@
 /// Panics if `data.len()` is not a multiple of 4.
 pub fn tensor_as_f32_slice(data: &[u8]) -> Vec<f32> {
     assert!(
-        data.len() % 4 == 0,
+        data.len().is_multiple_of(4),
         "tensor data length must be a multiple of 4 for f32 reinterpretation"
     );
-    data.chunks_exact(4)
+    data.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
@@ -33,10 +35,12 @@ pub fn f32_slice_to_bytes(data: &[f32]) -> Vec<u8> {
 /// Panics if `data.len()` is not a multiple of 2.
 pub fn tensor_f16_as_f32_slice(data: &[u8]) -> Vec<f32> {
     assert!(
-        data.len() % 2 == 0,
+        data.len().is_multiple_of(2),
         "tensor data length must be a multiple of 2 for f16 reinterpretation"
     );
-    data.chunks_exact(2)
+    data.as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| half::f16::from_le_bytes([c[0], c[1]]).to_f32())
         .collect()
 }

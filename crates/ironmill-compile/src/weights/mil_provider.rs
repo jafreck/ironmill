@@ -295,7 +295,9 @@ fn handle_affine_dequant(
                 MilError::Validation("awq_channel_scales tensor not materialized".into())
             })?;
             let fp16_bytes: Vec<u8> = raw
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|c| {
                     let val = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
                     half::f16::from_f32(val).to_le_bytes()
@@ -316,7 +318,9 @@ fn handle_affine_dequant(
                 .as_bytes()
                 .ok_or_else(|| MilError::Validation("g_idx tensor not materialized".into()))?;
             let indices: Vec<u32> = raw
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u32)
                 .collect();
             Some(indices)
@@ -443,10 +447,10 @@ fn handle_const(
 /// Prefers the `onnx_name` attribute set during ONNX import. Falls back to the
 /// first output name when `onnx_name` is absent.
 fn tensor_name_for_op(op: &Operation) -> Option<String> {
-    if let Some(Value::String(n)) = op.attributes.get("onnx_name") {
-        if !n.is_empty() {
-            return Some(n.clone());
-        }
+    if let Some(Value::String(n)) = op.attributes.get("onnx_name")
+        && !n.is_empty()
+    {
+        return Some(n.clone());
     }
     // Fallback: use the MIL output name.
     op.outputs.first().cloned()
@@ -515,7 +519,9 @@ fn extract_scale_or_zp(
 /// Convert a byte buffer of little-endian `u32` values to `Vec<usize>`.
 fn u32_bytes_to_usize_vec(bytes: &[u8]) -> Vec<usize> {
     bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize)
         .collect()
 }

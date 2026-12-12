@@ -383,7 +383,10 @@ fn emit_qwen35_full_attention_layer(
 
     // 7. GQA: expand K and V heads when using grouped query attention
     let (k_expanded, v_expanded) = if config.num_attention_heads != config.num_key_value_heads {
-        if config.num_attention_heads % config.num_key_value_heads != 0 {
+        if !config
+            .num_attention_heads
+            .is_multiple_of(config.num_key_value_heads)
+        {
             return Err(MilError::Validation(format!(
                 "num_attention_heads ({}) must be divisible by num_key_value_heads ({})",
                 config.num_attention_heads, config.num_key_value_heads

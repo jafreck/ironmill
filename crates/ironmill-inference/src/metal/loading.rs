@@ -117,17 +117,17 @@ impl MetalInference {
 
         // If Gemma 4 global layers use a different head_dim, compile a second
         // pipeline set with that HEAD_DIM for correct shader dispatch.
-        if let Some(ref g4) = self.gemma4_config {
-            if g4.global_head_dim != mc.head_dim {
-                let global_pipelines = super::ops::MetalPipelines::compile(
-                    &self.device,
-                    g4.global_head_dim,
-                    g4.global_head_dim,
-                )
-                .map_err(|e| InferenceError::runtime(e.to_string()))?;
-                self.global_head_dim = g4.global_head_dim;
-                self.global_pipelines = Some(global_pipelines);
-            }
+        if let Some(ref g4) = self.gemma4_config
+            && g4.global_head_dim != mc.head_dim
+        {
+            let global_pipelines = super::ops::MetalPipelines::compile(
+                &self.device,
+                g4.global_head_dim,
+                g4.global_head_dim,
+            )
+            .map_err(|e| InferenceError::runtime(e.to_string()))?;
+            self.global_head_dim = g4.global_head_dim;
+            self.global_pipelines = Some(global_pipelines);
         }
 
         Ok(())
@@ -163,27 +163,27 @@ impl MetalInference {
 
         // Build global-layer RoPE tables if Gemma 4 uses a different theta.
         if let Some(ref g4) = self.gemma4_config {
-            if let Some(rp) = mc.rope_parameters() {
-                if let Some(global_cfg) = rp.get("full_attention") {
-                    let global_hd = g4.global_head_dim;
-                    if global_hd != mc.head_dim
-                        || global_cfg.theta != mc.rope_theta
-                        || global_cfg.partial_rotary_factor != 1.0
-                    {
-                        let global_rotary_dim =
-                            (global_hd as f64 * global_cfg.partial_rotary_factor) as usize;
-                        let (gc, gs) = build_rope_cache(
-                            &self.device,
-                            global_hd,
-                            global_rotary_dim,
-                            self.config.max_seq_len,
-                            global_cfg.theta,
-                            global_cfg.partial_rotary_factor,
-                        )
-                        .map_err(|e| InferenceError::runtime(e.to_string()))?;
-                        self.global_rope_cos = Some(gc);
-                        self.global_rope_sin = Some(gs);
-                    }
+            if let Some(rp) = mc.rope_parameters()
+                && let Some(global_cfg) = rp.get("full_attention")
+            {
+                let global_hd = g4.global_head_dim;
+                if global_hd != mc.head_dim
+                    || global_cfg.theta != mc.rope_theta
+                    || global_cfg.partial_rotary_factor != 1.0
+                {
+                    let global_rotary_dim =
+                        (global_hd as f64 * global_cfg.partial_rotary_factor) as usize;
+                    let (gc, gs) = build_rope_cache(
+                        &self.device,
+                        global_hd,
+                        global_rotary_dim,
+                        self.config.max_seq_len,
+                        global_cfg.theta,
+                        global_cfg.partial_rotary_factor,
+                    )
+                    .map_err(|e| InferenceError::runtime(e.to_string()))?;
+                    self.global_rope_cos = Some(gc);
+                    self.global_rope_sin = Some(gs);
                 }
             }
 
@@ -245,12 +245,12 @@ impl MetalInference {
         }
         // Back-fill cla_config so is_anchor checks during inference see the
         // metadata-derived anchors, not the absent user config.
-        if self.config.cla_config.is_none() {
-            if let Some(ref anchors) = cla_anchors {
-                self.config.cla_config = Some(super::config::ClaConfig {
-                    anchor_layers: anchors.clone(),
-                });
-            }
+        if self.config.cla_config.is_none()
+            && let Some(ref anchors) = cla_anchors
+        {
+            self.config.cla_config = Some(super::config::ClaConfig {
+                anchor_layers: anchors.clone(),
+            });
         }
 
         // ── MLA detection and weight absorption ─────────────────
@@ -274,14 +274,14 @@ impl MetalInference {
 
         // Resolve sliding window config: explicit config takes priority,
         // then fall back to model metadata (sliding_window + max_window_layers).
-        if self.config.sliding_window.is_none() {
-            if let Some(ws) = mc.sliding_window() {
-                let mwl = mc.max_window_layers().unwrap_or(mc.num_hidden_layers);
-                self.config.sliding_window = Some(super::config::SlidingWindowConfig {
-                    window_size: ws,
-                    max_window_layers: mwl,
-                });
-            }
+        if self.config.sliding_window.is_none()
+            && let Some(ws) = mc.sliding_window()
+        {
+            let mwl = mc.max_window_layers().unwrap_or(mc.num_hidden_layers);
+            self.config.sliding_window = Some(super::config::SlidingWindowConfig {
+                window_size: ws,
+                max_window_layers: mwl,
+            });
         }
 
         // Build per-layer window sizes for buffer allocation.
@@ -533,14 +533,13 @@ fn absorb_mla_weights(
     hidden_size: usize,
     provider: &dyn WeightProvider,
 ) -> Result<(), MetalError> {
-    let num_layers = weights.layers.len();
     let qk_dim = mla.qk_nope_head_dim + mla.qk_rope_head_dim;
     let q_total = mla.num_heads * qk_dim * hidden_size;
     let o_total = hidden_size * mla.num_heads * mla.v_head_dim;
     let uk_total = mla.num_heads * mla.qk_nope_head_dim * mla.kv_latent_dim;
     let uv_total = mla.num_heads * mla.v_head_dim * mla.kv_latent_dim;
 
-    for layer_idx in 0..num_layers {
+    for (layer_idx, layer) in weights.layers.iter_mut().enumerate() {
         let prefix = format!("model.layers.{layer_idx}");
 
         // Load W_uk and W_uv from the provider.
@@ -548,16 +547,20 @@ fn absorb_mla_weights(
         let _uv_name = uk_name.clone(); // In DeepSeek, kv_b_proj contains both UK and UV
 
         // Read current Q and O weights from Metal buffers.
-        let q_bytes = read_f16_buffer(&weights.layers[layer_idx].q_proj, q_total)?;
-        let o_bytes = read_f16_buffer(&weights.layers[layer_idx].o_proj, o_total)?;
+        let q_bytes = read_f16_buffer(&layer.q_proj, q_total)?;
+        let o_bytes = read_f16_buffer(&layer.o_proj, o_total)?;
 
         // Convert to f16 slices.
         let w_q: Vec<half::f16> = q_bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| half::f16::from_le_bytes([c[0], c[1]]))
             .collect();
         let w_o: Vec<half::f16> = o_bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| half::f16::from_le_bytes([c[0], c[1]]))
             .collect();
 
@@ -570,7 +573,9 @@ fn absorb_mla_weights(
                 .map_err(|e| MetalError::WeightLoading(format!("{uk_name}: {e}")))?;
             let all_f16: Vec<half::f16> = tensor
                 .data
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| half::f16::from_le_bytes([c[0], c[1]]))
                 .collect();
             // Split: first uk_total elements are W_uk, next uv_total are W_uv.
@@ -594,7 +599,9 @@ fn absorb_mla_weights(
                     .map_err(|e| MetalError::WeightLoading(format!("v_b_proj: {e}")))?;
                 let w_uv_vec: Vec<half::f16> = uv_tensor
                     .data
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| half::f16::from_le_bytes([c[0], c[1]]))
                     .collect();
                 (w_uk_vec, w_uv_vec)
@@ -620,11 +627,11 @@ fn absorb_mla_weights(
             .map_err(MetalError::Metal)?;
 
         // Replace the Q and O projection weights with absorbed versions.
-        weights.layers[layer_idx].q_proj = WeightBuffer::Dense {
+        layer.q_proj = WeightBuffer::Dense {
             buf: Some(q_buf),
             packed: None, // Absorption changes dimensions; re-packing can be added later.
         };
-        weights.layers[layer_idx].o_proj = WeightBuffer::Dense {
+        layer.o_proj = WeightBuffer::Dense {
             buf: Some(o_buf),
             packed: None,
         };

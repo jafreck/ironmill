@@ -238,7 +238,7 @@ pub fn encode_v2_prefill_attention(
 ) {
     assert!(params.num_kv_heads > 0, "num_kv_heads must be > 0");
     assert!(
-        params.num_heads % params.num_kv_heads == 0,
+        params.num_heads.is_multiple_of(params.num_kv_heads),
         "num_heads must be divisible by num_kv_heads"
     );
     let heads_per_group = (params.num_heads / params.num_kv_heads) as usize;
@@ -351,13 +351,13 @@ pub(crate) fn encode_flash_decode(
     let seq_len = params.seq_len as usize;
 
     // Short sequences: use single-pass if available, otherwise still split.
-    if seq_len < FLASH_DECODE_MIN_SEQ {
-        if let Some(sdpa) = flash.sdpa_fallback {
-            encode_fused_sdpa(encoder, sdpa, params, None);
-            return;
-        }
-        // No fallback — use split+reduce even for short sequences.
+    if seq_len < FLASH_DECODE_MIN_SEQ
+        && let Some(sdpa) = flash.sdpa_fallback
+    {
+        encode_fused_sdpa(encoder, sdpa, params, None);
+        return;
     }
+    // No fallback — use split+reduce even for short sequences.
 
     let heads_per_group = (params.num_q_heads as usize) / (params.num_kv_heads as usize).max(1);
     let num_kv_groups = params.num_kv_heads as usize;
@@ -368,11 +368,11 @@ pub(crate) fn encode_flash_decode(
         .min(flash.max_splits)
         .max(2);
 
-    if num_splits <= 1 {
-        if let Some(sdpa) = flash.sdpa_fallback {
-            encode_fused_sdpa(encoder, sdpa, params, None);
-            return;
-        }
+    if num_splits <= 1
+        && let Some(sdpa) = flash.sdpa_fallback
+    {
+        encode_fused_sdpa(encoder, sdpa, params, None);
+        return;
     }
 
     // Persistent split kernel: grid Y = min(num_splits, target_persistent_tgs).

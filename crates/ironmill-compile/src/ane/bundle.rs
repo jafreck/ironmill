@@ -352,22 +352,20 @@ fn pad_ane_seq_dims(programs: &mut [SubProgram]) {
     for sub in programs.iter_mut() {
         if let Some(func) = sub.program.functions.values_mut().next() {
             for (_, ty) in &mut func.inputs {
-                if ty.shape.len() == 4 {
-                    if let Some(s) = ty.shape[3] {
-                        if s < ANE_MIN_SEQ {
-                            ty.shape[3] = Some(ANE_MIN_SEQ);
-                        }
-                    }
+                if ty.shape.len() == 4
+                    && let Some(s) = ty.shape[3]
+                    && s < ANE_MIN_SEQ
+                {
+                    ty.shape[3] = Some(ANE_MIN_SEQ);
                 }
             }
             for op in &mut func.body.operations {
                 for t in op.output_types.iter_mut().flatten() {
-                    if t.shape.len() == 4 {
-                        if let Some(s) = t.shape[3] {
-                            if s < ANE_MIN_SEQ {
-                                t.shape[3] = Some(ANE_MIN_SEQ);
-                            }
-                        }
+                    if t.shape.len() == 4
+                        && let Some(s) = t.shape[3]
+                        && s < ANE_MIN_SEQ
+                    {
+                        t.shape[3] = Some(ANE_MIN_SEQ);
                     }
                 }
                 if op.op_type == "reshape" {
@@ -390,26 +388,28 @@ fn pad_ane_seq_dims(programs: &mut [SubProgram]) {
 
 /// Update a reshape op's shape constant so the last dim is at least `min_seq`.
 fn pad_reshape_shape_constant(op: &mut mil_rs::ir::Operation, min_seq: usize) {
-    if let Some(mil_rs::ir::Value::Tensor { shape, data, dtype }) = op.inputs.get_mut("shape") {
-        if shape.len() == 1 && *dtype == mil_rs::ir::ScalarType::Int32 {
-            let ndims = shape[0];
-            if let Some(data) = data.as_bytes_mut() {
-                if ndims >= 4 && data.len() >= ndims * 4 {
-                    let last_offset = (ndims - 1) * 4;
-                    let last_val = i32::from_le_bytes([
-                        data[last_offset],
-                        data[last_offset + 1],
-                        data[last_offset + 2],
-                        data[last_offset + 3],
-                    ]);
-                    if last_val > 0 && (last_val as usize) < min_seq {
-                        let b = (min_seq as i32).to_le_bytes();
-                        data[last_offset] = b[0];
-                        data[last_offset + 1] = b[1];
-                        data[last_offset + 2] = b[2];
-                        data[last_offset + 3] = b[3];
-                    }
-                }
+    if let Some(mil_rs::ir::Value::Tensor { shape, data, dtype }) = op.inputs.get_mut("shape")
+        && shape.len() == 1
+        && *dtype == mil_rs::ir::ScalarType::Int32
+    {
+        let ndims = shape[0];
+        if let Some(data) = data.as_bytes_mut()
+            && ndims >= 4
+            && data.len() >= ndims * 4
+        {
+            let last_offset = (ndims - 1) * 4;
+            let last_val = i32::from_le_bytes([
+                data[last_offset],
+                data[last_offset + 1],
+                data[last_offset + 2],
+                data[last_offset + 3],
+            ]);
+            if last_val > 0 && (last_val as usize) < min_seq {
+                let b = (min_seq as i32).to_le_bytes();
+                data[last_offset] = b[0];
+                data[last_offset + 1] = b[1];
+                data[last_offset + 2] = b[2];
+                data[last_offset + 3] = b[3];
             }
         }
     }
@@ -546,10 +546,10 @@ fn classify_subprograms(programs: &[SubProgram]) -> Result<ClassifiedSubprograms
             if let Some(n) = parse_layer_index(&sub.name, "_post_attn") {
                 post_attn.insert(n, sub);
             }
-        } else if sub.name.starts_with("layer_") {
-            if let Some(n) = sub.name.strip_prefix("layer_").and_then(|s| s.parse().ok()) {
-                pre_attn.insert(n, sub);
-            }
+        } else if sub.name.starts_with("layer_")
+            && let Some(n) = sub.name.strip_prefix("layer_").and_then(|s| s.parse().ok())
+        {
+            pre_attn.insert(n, sub);
         }
     }
 

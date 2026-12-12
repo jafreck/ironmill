@@ -2,7 +2,9 @@
 //!
 //! Run: `cargo bench -p ironmill-bench --bench stats`
 
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
 
 // Re-export from the binary crate's lib-like modules via include.
 // Since ironmill-bench is a [[bin]], we benchmark the logic by

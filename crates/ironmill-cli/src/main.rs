@@ -614,15 +614,15 @@ fn validate_compile_opts(opts: &CompileOpts) -> Result<()> {
     }
 
     // ── Bit-width validation ────────────────────────────────────────
-    if let Some(bits) = opts.palettize {
-        if !matches!(bits, 2 | 4 | 6 | 8) {
-            bail!("--palettize must be 2, 4, 6, or 8, got {bits}");
-        }
+    if let Some(bits) = opts.palettize
+        && !matches!(bits, 2 | 4 | 6 | 8)
+    {
+        bail!("--palettize must be 2, 4, 6, or 8, got {bits}");
     }
-    if let Some(bits) = opts.polar_quantize {
-        if !matches!(bits, 2 | 4) {
-            bail!("--polar-quantize must be 2 or 4, got {bits}");
-        }
+    if let Some(bits) = opts.polar_quantize
+        && !matches!(bits, 2 | 4)
+    {
+        bail!("--polar-quantize must be 2 or 4, got {bits}");
     }
 
     // ── --bits only valid with d2quant or gptq ──────────────────────

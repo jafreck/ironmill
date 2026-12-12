@@ -123,12 +123,11 @@ impl QuantizationEvaluator {
                     dtype: ScalarType::Float32,
                     ..
                 }) = val
+                    && let Some(output_name) = op.outputs.first()
                 {
-                    if let Some(output_name) = op.outputs.first() {
-                        let floats =
-                            tensor_as_f32_slice(data.as_bytes().expect("tensor not materialized"));
-                        original_weights.insert(output_name.clone(), floats);
-                    }
+                    let floats =
+                        tensor_as_f32_slice(data.as_bytes().expect("tensor not materialized"));
+                    original_weights.insert(output_name.clone(), floats);
                 }
             }
         }
@@ -343,7 +342,9 @@ fn dequantize_lut_op(op: &Operation) -> Option<Vec<f32>> {
             let ints = data
                 .as_bytes()
                 .expect("tensor not materialized")
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize)
                 .collect::<Vec<_>>();
             if ints.is_empty() { s.clone() } else { ints }
@@ -410,15 +411,14 @@ fn dequantize_lut_op(op: &Operation) -> Option<Vec<f32>> {
         .collect();
 
     // Apply optional QuIP# per-group scales.
-    if let Some(scales) = extract_f32_params(op.attributes.get("quip_sharp_scales")) {
-        if !scales.is_empty() {
-            let group_size = n_elements / scales.len();
-            if group_size > 0 {
-                for (i, val) in result.iter_mut().enumerate() {
-                    let g = i / group_size;
-                    if g < scales.len() {
-                        *val *= scales[g];
-                    }
+    if let Some(scales) = extract_f32_params(op.attributes.get("quip_sharp_scales"))
+        && !scales.is_empty()
+    {
+        let group_size = n_elements / scales.len();
+        if group_size > 0 {
+            for (group, scale) in result.chunks_mut(group_size).zip(&scales) {
+                for val in group {
+                    *val *= scale;
                 }
             }
         }

@@ -150,14 +150,13 @@ pub(crate) fn absorb_mla_weights(
     hidden_size: usize,
     provider: &dyn WeightProvider,
 ) -> Result<(), MetalError> {
-    let num_layers = weights.layers.len();
     let qk_dim = mla.qk_nope_head_dim + mla.qk_rope_head_dim;
     let q_total = mla.num_heads * qk_dim * hidden_size;
     let o_total = hidden_size * mla.num_heads * mla.v_head_dim;
     let uk_total = mla.num_heads * mla.qk_nope_head_dim * mla.kv_latent_dim;
     let uv_total = mla.num_heads * mla.v_head_dim * mla.kv_latent_dim;
 
-    for layer_idx in 0..num_layers {
+    for (layer_idx, layer) in weights.layers.iter_mut().enumerate() {
         let prefix = format!("model.layers.{layer_idx}");
 
         // Load W_uk and W_uv from the provider.
@@ -165,16 +164,20 @@ pub(crate) fn absorb_mla_weights(
         let _uv_name = uk_name.clone(); // In DeepSeek, kv_b_proj contains both UK and UV
 
         // Read current Q and O weights from Metal buffers.
-        let q_bytes = read_f16_buffer(&weights.layers[layer_idx].q_proj, q_total)?;
-        let o_bytes = read_f16_buffer(&weights.layers[layer_idx].o_proj, o_total)?;
+        let q_bytes = read_f16_buffer(&layer.q_proj, q_total)?;
+        let o_bytes = read_f16_buffer(&layer.o_proj, o_total)?;
 
         // Convert to f16 slices.
         let w_q: Vec<f16> = q_bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| f16::from_le_bytes([c[0], c[1]]))
             .collect();
         let w_o: Vec<f16> = o_bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| f16::from_le_bytes([c[0], c[1]]))
             .collect();
 
@@ -187,7 +190,9 @@ pub(crate) fn absorb_mla_weights(
                 .map_err(|e| MetalError::WeightLoading(format!("{uk_name}: {e}")))?;
             let all_f16: Vec<f16> = tensor
                 .data
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| f16::from_le_bytes([c[0], c[1]]))
                 .collect();
             // Split: first uk_total elements are W_uk, next uv_total are W_uv.
@@ -211,7 +216,9 @@ pub(crate) fn absorb_mla_weights(
                     .map_err(|e| MetalError::WeightLoading(format!("v_b_proj: {e}")))?;
                 let w_uv_vec: Vec<f16> = uv_tensor
                     .data
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| f16::from_le_bytes([c[0], c[1]]))
                     .collect();
                 (w_uk_vec, w_uv_vec)
@@ -237,11 +244,11 @@ pub(crate) fn absorb_mla_weights(
             .map_err(MetalError::Metal)?;
 
         // Replace the Q and O projection weights with absorbed versions.
-        weights.layers[layer_idx].q_proj = WeightBuffer::Dense {
+        layer.q_proj = WeightBuffer::Dense {
             buf: Some(q_buf),
             packed: None, // Absorption changes dimensions; re-packing can be added later.
         };
-        weights.layers[layer_idx].o_proj = WeightBuffer::Dense {
+        layer.o_proj = WeightBuffer::Dense {
             buf: Some(o_buf),
             packed: None,
         };

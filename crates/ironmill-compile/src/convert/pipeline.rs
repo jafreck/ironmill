@@ -611,58 +611,58 @@ fn validate_inter_stage_tensors(
         // Collect all output tensor types from dependencies.
         let mut dep_outputs: HashMap<String, mil_rs::ir::TensorType> = HashMap::new();
         for dep_name in &stage.depends_on {
-            if let Some(dep_prog) = program_by_name.get(dep_name.as_str()) {
-                if let Some(func) = dep_prog.main() {
-                    let output_types: HashMap<&str, &mil_rs::ir::TensorType> = func
-                        .body
-                        .operations
-                        .iter()
-                        .flat_map(|op| op.outputs.iter().zip(&op.output_types))
-                        .filter_map(|(name, ty)| ty.as_ref().map(|t| (name.as_str(), t)))
-                        .collect();
+            if let Some(dep_prog) = program_by_name.get(dep_name.as_str())
+                && let Some(func) = dep_prog.main()
+            {
+                let output_types: HashMap<&str, &mil_rs::ir::TensorType> = func
+                    .body
+                    .operations
+                    .iter()
+                    .flat_map(|op| op.outputs.iter().zip(&op.output_types))
+                    .filter_map(|(name, ty)| ty.as_ref().map(|t| (name.as_str(), t)))
+                    .collect();
 
-                    for output_name in &func.body.outputs {
-                        if let Some(&ty) = output_types.get(output_name.as_str()) {
-                            dep_outputs.insert(output_name.clone(), ty.clone());
-                        }
+                for output_name in &func.body.outputs {
+                    if let Some(&ty) = output_types.get(output_name.as_str()) {
+                        dep_outputs.insert(output_name.clone(), ty.clone());
                     }
                 }
             }
         }
 
         // Check whether the current stage's inputs have compatible types.
-        if let Some(prog) = program_by_name.get(stage.name.as_str()) {
-            if let Some(func) = prog.main() {
-                for (input_name, input_ty) in &func.inputs {
-                    if let Some(dep_ty) = dep_outputs.get(input_name) {
-                        // Validate scalar type match.
-                        if dep_ty.scalar_type != input_ty.scalar_type {
-                            return Err(MilError::Validation(format!(
-                                "stage '{}': input '{input_name}' expects {:?} but dependency produces {:?}",
-                                stage.name, input_ty.scalar_type, dep_ty.scalar_type
-                            )));
-                        }
-                        // Validate rank match.
-                        if dep_ty.rank() != input_ty.rank() {
-                            return Err(MilError::Validation(format!(
-                                "stage '{}': input '{input_name}' expects rank {} but dependency produces rank {}",
-                                stage.name,
-                                input_ty.rank(),
-                                dep_ty.rank()
-                            )));
-                        }
-                        // Validate static dimensions match where both are known.
-                        for (dim_idx, (dep_dim, in_dim)) in
-                            dep_ty.shape.iter().zip(input_ty.shape.iter()).enumerate()
+        if let Some(prog) = program_by_name.get(stage.name.as_str())
+            && let Some(func) = prog.main()
+        {
+            for (input_name, input_ty) in &func.inputs {
+                if let Some(dep_ty) = dep_outputs.get(input_name) {
+                    // Validate scalar type match.
+                    if dep_ty.scalar_type != input_ty.scalar_type {
+                        return Err(MilError::Validation(format!(
+                            "stage '{}': input '{input_name}' expects {:?} but dependency produces {:?}",
+                            stage.name, input_ty.scalar_type, dep_ty.scalar_type
+                        )));
+                    }
+                    // Validate rank match.
+                    if dep_ty.rank() != input_ty.rank() {
+                        return Err(MilError::Validation(format!(
+                            "stage '{}': input '{input_name}' expects rank {} but dependency produces rank {}",
+                            stage.name,
+                            input_ty.rank(),
+                            dep_ty.rank()
+                        )));
+                    }
+                    // Validate static dimensions match where both are known.
+                    for (dim_idx, (dep_dim, in_dim)) in
+                        dep_ty.shape.iter().zip(input_ty.shape.iter()).enumerate()
+                    {
+                        if let (Some(d), Some(i)) = (dep_dim, in_dim)
+                            && d != i
                         {
-                            if let (Some(d), Some(i)) = (dep_dim, in_dim) {
-                                if d != i {
-                                    return Err(MilError::Validation(format!(
-                                        "stage '{}': input '{input_name}' dimension {dim_idx} expects {i} but dependency produces {d}",
-                                        stage.name
-                                    )));
-                                }
-                            }
+                            return Err(MilError::Validation(format!(
+                                "stage '{}': input '{input_name}' dimension {dim_idx} expects {i} but dependency produces {d}",
+                                stage.name
+                            )));
                         }
                     }
                 }
